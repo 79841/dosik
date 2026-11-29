@@ -139,23 +139,6 @@ export const imageFromBlob = async (blob: Blob): Promise<DecodedImage> => {
   }
 };
 
-/** Raw pixels (the system clipboard hands these over) as a stored picture. */
-export const imageFromRgba = (rgba: Uint8Array, width: number, height: number): DecodedImage => {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not prepare the image");
-  context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
-  const plan = planImage({ type: "image/png", bytes: 0, width, height });
-  const size = plan.action === "scale" ? plan : { width, height };
-  return checked({
-    src: encodeWithin((type) => draw(canvas, size.width, size.height, type), "image/png"),
-    width: size.width,
-    height: size.height,
-  });
-};
-
 const checked = (image: DecodedImage): DecodedImage => {
   const error = isImageDataUrl(image.src) ? imageSrcError(image.src) : "Not an image";
   if (error) throw new Error(`The image cannot be added: ${error}`);
@@ -184,10 +167,29 @@ export const watchDocument = (message: string): { left: () => boolean } => {
   };
 };
 
-/** Adds the picture centred on `center` (flow coordinates). */
-export const placeImage = (image: DecodedImage, center: { x: number; y: number }): string => {
+/**
+ * A picture on its way in, and the file it was read from when there is one —
+ * the node links that file (`original`), and the image view shows it full size
+ * while it is still there.
+ */
+export interface PictureSource {
+  blob: Blob;
+  original?: string;
+}
+
+/** Adds the picture centred on `center` (flow coordinates), linked to the file it came from. */
+export const placeImage = (
+  image: DecodedImage,
+  center: { x: number; y: number },
+  original?: string,
+): string => {
   const size = fitImageSize(image.width, image.height);
   return useDiagramStore
     .getState()
-    .addImage(image.src, { x: center.x - size.width / 2, y: center.y - size.height / 2 }, size);
+    .addImage(
+      image.src,
+      { x: center.x - size.width / 2, y: center.y - size.height / 2 },
+      size,
+      original,
+    );
 };

@@ -147,7 +147,7 @@ public class W {
 } catch { Log "add-type error=$($_.Exception.Message)"; $_.Exception.LoaderExceptions | ForEach-Object { Log "loader $_" } }
 [W]::SetProcessDPIAware() | Out-Null
 
-$VK_ESC = 0x1B; $VK_SPACE = 0x20; $VK_ALT = 0x12; $VK_CTRL = 0x11
+$VK_ESC = 0x1B; $VK_SPACE = 0x20; $VK_ALT = 0x12; $VK_CTRL = 0x11; $VK_TAB = 0x09; $VK_WIN = 0x5B
 $VK_F5 = 0x74; $VK_F11 = 0x7A; $VK_F12 = 0x7B; $VK_F = 0x46; $VK_R = 0x52; $VK_W = 0x57; $VK_COMMA = 0xBC
 # the design tokens: caption-button 46 px, chrome-height 40 px
 $CAPTION_BUTTON = 46; $CHROME_HEIGHT = 40
@@ -308,6 +308,33 @@ function Focus($tag) {
   Check "the app has the keyboard ($tag)" $front "in front before: $(if ($seen) { ($seen | Select-Object -Unique) -join ', ' } else { 'the app' })"
 }
 
+# an executable's icon as Windows hands it out (the large icon, 32 px at 100%):
+# how much of its square the drawing spans, from its at-least-half-opaque box
+# (an icon that cannot be read is logged and left out, not the end of the run)
+function IconSpan($path) {
+  if (-not (Test-Path $path)) { return $null }
+  try {
+    $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($path)
+    $bmp = $icon.ToBitmap()
+    $l = $bmp.Width; $t = $bmp.Height; $r = -1; $b = -1
+    for ($y = 0; $y -lt $bmp.Height; $y++) {
+      for ($x = 0; $x -lt $bmp.Width; $x++) {
+        if ($bmp.GetPixel($x, $y).A -ge 128) {
+          if ($x -lt $l) { $l = $x }; if ($x -gt $r) { $r = $x }
+          if ($y -lt $t) { $t = $y }; if ($y -gt $b) { $b = $y }
+        }
+      }
+    }
+    $span = [Math]::Min(($r - $l + 1) / $bmp.Width, ($b - $t + 1) / $bmp.Height)
+    $result = [pscustomobject]@{ Span = $span; Text = "$($r - $l + 1)x$($b - $t + 1) of $($bmp.Width)x$($bmp.Height)" }
+    $bmp.Dispose(); $icon.Dispose()
+    return $result
+  } catch {
+    Log "icon $path error=$($_.Exception.Message)"
+    return $null
+  }
+}
+
 function Finish() {
   $script:finishing = $true
   $failed = @($checks | Where-Object { -not $_.Ok })
@@ -315,7 +342,7 @@ function Finish() {
   $lines = @("### Windows smoke: $os", "", "| | Check | Detail |", "|---|---|---|")
   foreach ($c in $checks) { $lines += "| $(if ($c.Ok) { 'pass' } else { '**FAIL**' }) | $($c.Name) | $($c.Detail -replace '[|\r\n]+', ' / ') |" }
   $lines += ""
-  $lines += "$($checks.Count - $failed.Count) of $($checks.Count) checks passed. Snap layouts, the toast, Settings after F5 and the missing browser menus are in the screenshots."
+  $lines += "$($checks.Count - $failed.Count) of $($checks.Count) checks passed. Snap layouts, the toast, Settings after F5, the missing browser menus and the app icon beside other apps' (desktop, taskbar, Alt+Tab, Start) are in the screenshots."
   # UTF-8 without a byte order mark, which the job summary would show
   $text = ($lines -join "`n") + "`n"
   $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -353,6 +380,23 @@ Check "silent install" ($p.ExitCode -eq 0 -and (Test-Path $exe)) "exit=$($p.Exit
 $reg = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dosik' -ErrorAction SilentlyContinue
 Check "uninstall entry" ([bool]$reg.InstallLocation -and [bool]$reg.DisplayVersion) "InstallLocation=$($reg.InstallLocation) DisplayVersion=$($reg.DisplayVersion)"
 if (-not (Test-Path $exe)) { Finish }
+
+# ---- the app icon: Windows draws app icons edge to edge, so the tile fills
+# the icon's square - with the margin of the macOS icon grid it looks smaller
+# than its neighbours. Other apps' icons are measured alongside, for the log
+$mine = IconSpan $exe
+$others = @(
+  @("Explorer", "$env:WINDIR\explorer.exe"),
+  @("Edge", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"),
+  @("Chrome", "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"),
+  @("Firefox", "$env:ProgramFiles\Mozilla Firefox\firefox.exe")
+) | ForEach-Object { $s = IconSpan $_[1]; if ($s) { "$($_[0]) $($s.Text)" } }
+Check "app icon fills its square" ($mine -and $mine.Span -ge 0.95) "Dosik $(if ($mine) { $mine.Text } else { 'none' }); $($others -join ', ')"
+$links = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) | ForEach-Object { "$_\Dosik.lnk=$(Test-Path "$_\Dosik.lnk")" }
+Log "shortcuts $($links -join ' ')"
+(New-Object -ComObject Shell.Application).MinimizeAll()
+Start-Sleep -Seconds 2
+Shot "00c-desktop-installed"
 
 # ---- first window: where it lands, and whether it changes once shown
 $proc = Start-Process $exe -PassThru
@@ -521,6 +565,150 @@ $res = Bridge 'GET' '/api/diagram' $null
 $nodes = ([regex]::Matches($res.body, '"id"\s*:\s*"[ab]"')).Count
 Check "diagram keeps the Korean label" ($res.status -eq 200 -and $res.body.Contains($ko) -and $nodes -eq 2) "status=$($res.status) nodes=$nodes"
 
+# ---- Settings > Integrations > Claude Desktop: one Install writes Dosik into
+# Claude Desktop's config, and the server it names answers. Claude Desktop (its
+# MSIX build, from Anthropic's own address) is installed and opened once, so it
+# makes its data folder; a runner where that fails skips these checks
+$claudeData = Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_pzs8sxrjxfjjc'
+$claudeConfig = Join-Path $claudeData 'claude_desktop_config.json'
+# a runner may put its WSL update prompt (a terminal window) in front at any
+# time - Claude Desktop's first start set it off once - and keys sent then go
+# into it, so it is closed first and the app is made sure of before each run of keys
+function QuietRunner {
+  # only on a hosted runner: on a person's machine these are their own terminals
+  if (-not $env:GITHUB_ACTIONS) { return }
+  Get-Process wsl, wslhost, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | ForEach-Object {
+    Log "closing $($_.Name) id=$($_.Id)"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+  }
+}
+$claudeReady = $false
+try {
+  $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+  $msix = Join-Path $env:TEMP 'Claude.msix'
+  $ProgressPreference = 'SilentlyContinue'
+  Invoke-WebRequest "https://claude.ai/api/desktop/win32/$arch/msix/latest/redirect" -OutFile $msix -UseBasicParsing -TimeoutSec 300
+  $sig = Get-AuthenticodeSignature $msix
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Anthropic') { throw "signature $($sig.Status) $($sig.SignerCertificate.Subject)" }
+  Add-AppxPackage -Path $msix -ErrorAction Stop
+  $claudePkg = Get-AppxPackage -Name Claude | Select-Object -First 1
+  Log "claude desktop $($claudePkg.Version) installed"
+  Start-Process "shell:AppsFolder\$($claudePkg.PackageFamilyName)!Claude"
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path $claudeData) -and $sw.Elapsed.TotalSeconds -lt 90) { Start-Sleep -Seconds 2 }
+  Start-Sleep -Seconds 5
+  Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 3
+  # the package's own Windows service outlives the app and keeps waking WSL on a runner
+  Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.PathName -match 'WindowsApps\\Claude_' } | ForEach-Object {
+    Log "stopping service $($_.Name)"; Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
+  }
+  Get-Process cowork-svc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  QuietRunner
+  $claudeReady = Test-Path $claudeData
+  Log "claude data folder after $([int]$sw.Elapsed.TotalSeconds) s: $claudeReady"
+} catch { Log "claude desktop could not be installed: $($_.Exception.Message)" }
+
+# the MCP server a config entry names, asked for its tools over stdio
+function McpTools($command, $arguments) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo $command
+  $psi.Arguments = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  $psi.UseShellExecute = $false
+  # stderr (the server's notes) is left to the console: a pipe nobody reads could fill and stall it
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $false
+  $server = [System.Diagnostics.Process]::Start($psi)
+  # UTF-8 without a byte order mark: one before the first message would break it
+  $in = New-Object System.IO.StreamWriter($server.StandardInput.BaseStream, (New-Object System.Text.UTF8Encoding $false))
+  $in.NewLine = "`n"
+  $in.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}')
+  $in.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+  $in.WriteLine('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+  $in.Flush()
+  $answer = ''
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  while ($sw.Elapsed.TotalSeconds -lt 30) {
+    $line = $server.StandardOutput.ReadLineAsync()
+    if (-not $line.Wait(30000)) { break }
+    if ($null -eq $line.Result) { break }
+    if ($line.Result -match '"id"\s*:\s*2') { $answer = $line.Result; break }
+  }
+  if (-not $server.HasExited) { $server.Kill() }
+  return $answer
+}
+
+function AppInFront { return [W]::GetForegroundWindow() -eq $script:h }
+function ReadEntry {
+  try { return (Get-Content $claudeConfig -Raw -ErrorAction Stop | ConvertFrom-Json).mcpServers.dosik } catch { return $null }
+}
+
+if ($claudeReady) {
+  # while keys go to the app, a watcher keeps closing what the runner puts over it
+  $guard = if ($env:GITHUB_ACTIONS) {
+    Start-Job { while ($true) { Get-Process wsl, wslhost, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300 } }
+  }
+  $entry = $null
+  for ($attempt = 1; $attempt -le 3 -and -not $entry; $attempt++) {
+    QuietRunner; Start-Sleep -Seconds 3
+    Focus "Settings > Integrations ($attempt)"
+    [W]::Chord($VK_CTRL, $VK_COMMA); Start-Sleep -Seconds 2
+    # the dialog has the focus: General, AI assistant, Integrations, Enter
+    for ($i = 0; $i -lt 3; $i++) { [W]::Tap(0x09); Start-Sleep -Milliseconds 300 }
+    if (-not (AppInFront)) { Log "attempt $attempt - $(WindowName ([W]::GetForegroundWindow())) took the keys"; [W]::Tap($VK_ESC); continue }
+    [W]::Tap(0x0D); Start-Sleep -Seconds 4
+    Shot "11-integrations"
+    # then About, Close, and the first row's button that can be pressed - Claude
+    # Desktop's (Claude Code is not on the runner, so its Install is off)
+    for ($i = 0; $i -lt 3; $i++) { [W]::Tap(0x09); Start-Sleep -Milliseconds 300 }
+    if (-not (AppInFront)) { Log "attempt $attempt - $(WindowName ([W]::GetForegroundWindow())) took the keys"; [W]::Tap($VK_ESC); continue }
+    [W]::Tap(0x0D)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt 20 -and -not $entry) { Start-Sleep -Seconds 1; $entry = ReadEntry }
+    Shot "11b-after-install-$attempt"
+    # not written: close Settings and try the whole run of keys once more
+    if (-not $entry) { Log "attempt $attempt - no entry"; QuietRunner; [W]::SetForegroundWindow($script:h) | Out-Null; [W]::Tap($VK_ESC); Start-Sleep -Seconds 1 }
+  }
+  Start-Sleep -Seconds 2
+  Shot "12-integrations-claude-desktop-installed"
+  $serverPath = Join-Path $env:APPDATA 'app.dosik.desktop\mcp\server\server.mjs'
+  $registered = $entry -and (Test-Path $entry.command) -and @($entry.args).Count -eq 1 -and $entry.args[0] -eq $serverPath
+  Check "Install writes Dosik into Claude Desktop's config" $registered "config=$claudeConfig command=$($entry.command) args=$(@($entry.args) -join ' ')"
+  if ($registered) {
+    $tools = McpTools $entry.command @($entry.args)
+    Check "the server Claude Desktop starts answers with Dosik's tools" ($tools -match '"get_diagram"' -and $tools -match '"list_projects"') "answer=$($tools.Substring(0, [Math]::Min(160, $tools.Length)))"
+    # the button is Remove now and keeps the focus; it takes a press only once
+    # the row has read its facts again (slow under emulation), so a press that
+    # went nowhere is tried again
+    $gone = $false
+    for ($try = 1; $try -le 3 -and -not $gone; $try++) {
+      if (-not (AppInFront)) { Log "remove press $try - $(WindowName ([W]::GetForegroundWindow())) in front"; QuietRunner; [W]::SetForegroundWindow($script:h) | Out-Null; Start-Sleep -Seconds 1 }
+      [W]::Tap(0x0D)
+      $sw = [System.Diagnostics.Stopwatch]::StartNew()
+      while ($sw.Elapsed.TotalSeconds -lt 15 -and -not $gone) {
+        Start-Sleep -Seconds 1
+        $gone = $null -eq (ReadEntry) -and (Test-Path $claudeConfig)
+      }
+      Log "remove press $try gone=$gone"
+    }
+    Start-Sleep -Seconds 2
+    Shot "13-integrations-claude-desktop-removed"
+    Check "Remove takes Dosik out of Claude Desktop's config" $gone "config=$(Get-Content $claudeConfig -Raw -ErrorAction SilentlyContinue)"
+  }
+  [W]::Tap($VK_ESC); Start-Sleep -Seconds 1
+  if ($guard) { Stop-Job $guard -ErrorAction SilentlyContinue; Remove-Job $guard -Force -ErrorAction SilentlyContinue }
+} else {
+  Check "Claude Desktop checks (skipped: Claude Desktop could not be installed on this runner)" $true "see log.txt"
+}
+
+# ---- Alt+Tab (seen): the switcher with the app's icon over its window; Esc
+# before Alt goes up leaves it without switching. The window saw Alt go down
+# and up with nothing between, so it may be left in menu mode: one more Esc
+Focus "Alt+Tab"
+[W]::Key($VK_ALT, $false); Start-Sleep -Milliseconds 100
+[W]::Tap($VK_TAB); Start-Sleep -Seconds 2
+Shot "08b-alt-tab"
+[W]::Tap($VK_ESC); Start-Sleep -Milliseconds 100
+[W]::Key($VK_ALT, $true); Start-Sleep -Milliseconds 500
+[W]::Tap($VK_ESC); Start-Sleep -Milliseconds 500
+
 # ---- Ctrl+W: the tab, then on Home the window - the app quits
 [W]::Click($pt.body[0], $pt.body[1]); Start-Sleep -Milliseconds 500
 Focus "Ctrl+W"
@@ -535,5 +723,16 @@ Focus "Ctrl+W on Home"
 $exited = $proc.WaitForExit(15000)
 Check "Ctrl+W on Home quits" (-not [W]::IsWindow($script:h) -and $exited) "window=$([W]::IsWindow($script:h)) exited=$exited"
 Shot "10-ctrl-w-home"
+
+# ---- Start (seen): the app among the recent ones, then found by name. A
+# runner may have opened Start on its own, which the Win key would close
+[W]::Tap($VK_ESC); Start-Sleep -Milliseconds 500
+[W]::Tap($VK_WIN); Start-Sleep -Seconds 3
+Shot "11-start"
+foreach ($vk in @(0x44, 0x4F, 0x53, 0x49, 0x4B)) { [W]::Tap($vk); Start-Sleep -Milliseconds 150 }
+Start-Sleep -Seconds 4
+Shot "12-start-search"
+[W]::Tap($VK_ESC); Start-Sleep -Milliseconds 500
+[W]::Tap($VK_ESC)
 
 Finish

@@ -74,6 +74,7 @@ import {
   entityNodeWidth,
 } from "../../shared/lib/entityShape";
 import { IconNodeSvg } from "./IconNodeSvg";
+import { openImageView } from "./openImageView";
 import { FrameSvg } from "./FrameSvg";
 import { FragmentSvg, LifelineSvg } from "./SequenceSvg";
 import { ShapeSvg } from "./ShapeSvg";
@@ -462,8 +463,13 @@ export const ShapeNode = ({
         e.stopPropagation();
         // in a group, a double-click steps in and picks this shape alone (#171)
         useDiagramStore.getState().pickInGroup(id);
+        // an image carries no visible label to edit (#8): it opens large (#279)
+        if (isImage) {
+          if (data.src) openImageView(id);
+          return;
+        }
         // the text under the pointer opens — a description, a badge, a row —
-        // anywhere else the name; an image draws no text to open (#8, #281)
+        // anywhere else the name (#281)
         const mark =
           (e.target as Element).closest<HTMLElement>("[data-text-part]") ??
           // a step circle sits under the corner resize grip of a selected

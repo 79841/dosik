@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeDoc, makeEdge, makeNode } from "../../../shared/lib/__tests__/testFixtures";
 import { EDITOR_TOAST_BOTTOM, TOAST_BOTTOM } from "../../../shared/lib/editorLayout";
+import { FOCUS_FIELD } from "../../../shared/lib/palette";
 import { useDiagramStore } from "../../../shared/lib/store";
 import { handleCanvasKeyDown } from "../../canvas/canvasKeymap";
 import { EDIT_BAR_BOTTOM, EDIT_BAR_HEIGHT, EditBar, TOAST_LIFT } from "../EditBar";
@@ -101,6 +102,20 @@ describe("bottom edit bar (#159)", () => {
     open("Color");
     fireEvent.click(screen.getByTitle("teal"));
     expect(useDiagramStore.getState().nodes.map((n) => n.data.color)).toEqual(["teal", "teal"]);
+  });
+
+  it("the popover's text fields wear the 1px field ring in focus", () => {
+    select(["a"]);
+    useDiagramStore.setState((s) => ({
+      nodes: s.nodes.map((n) =>
+        n.id === "a" ? { ...n, data: { ...n.data, shape: "image" as const } } : n,
+      ),
+    }));
+    render(<EditBar />);
+    open("Alt text");
+    expect(screen.getByRole("textbox", { name: "Alt text" })).toHaveClass(
+      ...FOCUS_FIELD.split(" "),
+    );
   });
 
   it("a drawn text has no field here — it is typed on the canvas; an image's alt text is (#281)", () => {

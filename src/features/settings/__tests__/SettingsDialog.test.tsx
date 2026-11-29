@@ -23,6 +23,7 @@ const { useAiStatusStore } = await import("../../ai/aiStatusStore");
 const { useThemeStore } = await import("../../../shared/lib/theme");
 const { useIntegrationsStore } = await import("../sections/IntegrationsSection");
 const { useDiagramStore } = await import("../../../shared/lib/store");
+const { FOCUS_FIELD } = await import("../../../shared/lib/palette");
 const { handleCanvasKeyDown } = await import("../../canvas/canvasKeymap");
 const { makeDoc, makeNode } = await import("../../../shared/lib/__tests__/testFixtures");
 const { useLibraryStore } = await import("../../library/libraryStore");
@@ -97,12 +98,11 @@ const facts = (over: Record<string, unknown> = {}) => ({
   server: SERVER,
   serverProblem: null,
   node: { path: "/usr/local/bin/node", version: "v22.18.0" },
-  appVersion: "0.2.0",
   claudeCode: {
     cli: true,
     registered: { command: "/usr/local/bin/node", args: [SERVER], commandFound: true },
   },
-  claudeDesktop: { app: true, installedVersion: null },
+  claudeDesktop: { app: true, registered: null },
   codex: {
     config: "~/.codex/config.toml",
     registered: { command: "node", args: ["/old/server.mjs"], commandFound: true },
@@ -729,6 +729,17 @@ describe("AI assistant", () => {
     expect(within(claude).getByLabelText("Anthropic API key")).toBeInTheDocument();
   });
 
+  it("the key field wears the 1px field ring in focus, as every filled field does", async () => {
+    const user = userEvent.setup();
+    render(<SettingsDialog />);
+    act(() => openSettings("AI assistant"));
+    const claude = within(dialog()).getByRole("region", { name: "Claude" });
+    await user.click(within(claude).getByRole("radio", { name: "API key" }));
+    expect(within(claude).getByLabelText("Anthropic API key")).toHaveClass(
+      ...FOCUS_FIELD.split(" "),
+    );
+  });
+
   it("a stored key shows its end, Replace and Remove; Check asks the vendor", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
@@ -930,13 +941,20 @@ describe("Integrations", () => {
     render(<SettingsDialog />);
     act(() => openSettings("Integrations"));
     const rows = await within(dialog()).findByRole("region", { name: "AI apps" });
-    await within(rows).findByText("Old path");
+    await within(rows).findByText("Needs update");
     expect(within(rows).getByText("Installed")).toBeInTheDocument();
     expect(within(rows).getByText("Not installed")).toBeInTheDocument();
     expect(within(rows).getByRole("button", { name: "Remove" })).toBeInTheDocument();
-    expect(within(rows).getByRole("button", { name: "Install…" })).toBeInTheDocument();
+    expect(within(rows).getByRole("button", { name: "Install" })).toBeInTheDocument();
     expect(within(rows).getByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(within(rows).queryByRole("button", { name: /…|Open Claude/ })).toBeNull();
     expect(within(rows).getByText("claude mcp add").tagName).toBe("CODE");
+    expect(within(rows).getByText("claude_desktop_config.json").tagName).toBe("CODE");
+    expect(
+      within(dialog()).getByText(
+        "Dosik keeps the MCP server in its app data and refreshes it when Dosik updates, so moving or updating Dosik keeps Claude Code, Claude Desktop, ChatGPT and Codex working. Quit and reopen the AI app after a change.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("draws no rows until the facts are in", async () => {
@@ -1051,7 +1069,7 @@ describe("Integrations", () => {
     render(<SettingsDialog />);
     act(() => openSettings("Integrations"));
     const rows = await within(dialog()).findByRole("region", { name: "AI apps" });
-    await within(rows).findByText("Old path");
+    await within(rows).findByText("Needs update");
     answer(
       "plugins_status",
       facts({

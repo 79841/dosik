@@ -3,18 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDoc, makeEdge, makeNode } from "../../../shared/lib/__tests__/testFixtures";
 import { useDiagramStore } from "../../../shared/lib/store";
 import { useToastStore } from "../../../shared/lib/toastStore";
-import { handleCanvasKeyDown } from "../canvasKeymap";
+import { cancelSpaceTap, handleCanvasKeyDown, handleCanvasKeyUp } from "../canvasKeymap";
+import { useCanvasUiStore } from "../canvasUiStore";
 
 // the system clipboard is Tauri's; here it holds no picture unless a test says so
 const clipboard = vi.hoisted(() => ({
-  readClipboardImage: vi.fn(
-    async () => null as null | { rgba: Uint8Array; width: number; height: number },
+  readClipboardPicture: vi.fn(
+    async () => null as null | { kind: "data"; mime: string; base64: string },
   ),
   writeClipboardText: vi.fn(async () => {}),
-  hasClipboardImage: vi.fn(async () => false),
+  hasClipboardPicture: vi.fn(async () => false),
   readClipboardText: vi.fn(async () => null as string | null),
 }));
 vi.mock("../../../shared/lib/systemClipboard", () => clipboard);
+
+/** a screenshot on the clipboard, as Rust hands it over */
+const SCREENSHOT = { kind: "data" as const, mime: "image/png", base64: "iVBORw==" };
 
 /** lets the async half of Cmd+V (the clipboard read) finish */
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -162,7 +166,7 @@ describe("handleCanvasKeyDown", () => {
 
   it("copying shapes while an image is on the clipboard overwrites it with the label — so the old image doesn't hijack ⌘V (#8)", async () => {
     clipboard.writeClipboardText.mockClear();
-    clipboard.hasClipboardImage.mockResolvedValueOnce(true);
+    clipboard.hasClipboardPicture.mockResolvedValueOnce(true);
     press("c", { meta: true });
     await settle();
     expect(clipboard.writeClipboardText).toHaveBeenCalledWith("a");
@@ -177,7 +181,7 @@ describe("handleCanvasKeyDown", () => {
 
   it("cut does the same — overwrites only when there is an image", async () => {
     clipboard.writeClipboardText.mockClear();
-    clipboard.hasClipboardImage.mockResolvedValueOnce(true);
+    clipboard.hasClipboardPicture.mockResolvedValueOnce(true);
     press("x", { meta: true });
     await settle();
     expect(clipboard.writeClipboardText).toHaveBeenCalledWith("a");
@@ -187,17 +191,15 @@ describe("handleCanvasKeyDown", () => {
     const { registerPointerAt } = await import("../canvasViewport");
     const off = registerPointerAt(() => ({ x: 700, y: 300 }));
     const pasteImage = await import("../imagePaste");
-    const place = vi
-      .spyOn(pasteImage.imagePasteDeps, "placeFromRgba")
-      .mockImplementation(() => "img");
-    clipboard.readClipboardImage.mockResolvedValueOnce({
-      rgba: new Uint8Array(4),
-      width: 1,
-      height: 1,
-    });
+    const place = vi.spyOn(pasteImage.imagePasteDeps, "placeBlobs").mockResolvedValue();
+    clipboard.readClipboardPicture.mockResolvedValueOnce(SCREENSHOT);
     press("v", { meta: true });
     await settle();
-    expect(place).toHaveBeenCalledWith(expect.any(Uint8Array), 1, 1, { x: 700, y: 300 });
+    expect(place).toHaveBeenCalledWith(
+      [expect.any(Function)],
+      { x: 700, y: 300 },
+      expect.any(String),
+    );
     off();
     place.mockRestore();
   });
@@ -206,14 +208,8 @@ describe("handleCanvasKeyDown", () => {
     press("c", { meta: true });
     const paste = vi.spyOn(useDiagramStore.getState(), "paste");
     const pasteImage = await import("../imagePaste");
-    const place = vi
-      .spyOn(pasteImage.imagePasteDeps, "placeFromRgba")
-      .mockImplementation(() => "img");
-    clipboard.readClipboardImage.mockResolvedValueOnce({
-      rgba: new Uint8Array(4),
-      width: 1,
-      height: 1,
-    });
+    const place = vi.spyOn(pasteImage.imagePasteDeps, "placeBlobs").mockResolvedValue();
+    clipboard.readClipboardPicture.mockResolvedValueOnce(SCREENSHOT);
 
     press("v", { meta: true });
     await settle();
@@ -282,14 +278,8 @@ describe("handleCanvasKeyDown", () => {
 
   it("an image takes precedence over Mermaid", async () => {
     const pasteImage = await import("../imagePaste");
-    const place = vi
-      .spyOn(pasteImage.imagePasteDeps, "placeFromRgba")
-      .mockImplementation(() => "img");
-    clipboard.readClipboardImage.mockResolvedValueOnce({
-      rgba: new Uint8Array(4),
-      width: 1,
-      height: 1,
-    });
+    const place = vi.spyOn(pasteImage.imagePasteDeps, "placeBlobs").mockResolvedValue();
+    clipboard.readClipboardPicture.mockResolvedValueOnce(SCREENSHOT);
     press("v", { meta: true });
     await settle();
     expect(place).toHaveBeenCalledOnce();
@@ -309,7 +299,7 @@ describe("handleCanvasKeyDown", () => {
 
   it("does not read the label the app wrote on copy as Mermaid — a shape named 'pie chart' pastes as a shape", async () => {
     useDiagramStore.getState().updateNodeData("a", { label: "pie chart" });
-    clipboard.hasClipboardImage.mockResolvedValueOnce(true);
+    clipboard.hasClipboardPicture.mockResolvedValueOnce(true);
     press("c", { meta: true });
     await settle();
     expect(clipboard.writeClipboardText).toHaveBeenLastCalledWith("pie chart");
@@ -325,7 +315,7 @@ describe("handleCanvasKeyDown", () => {
   it("⌘V right after ⌘C reads after the copy overwrote the clipboard — so old Mermaid isn't drawn", async () => {
     clipboard.writeClipboardText.mockClear();
     // the copy's look at the clipboard is slow (IPC); the paste comes before it ends
-    clipboard.hasClipboardImage.mockImplementationOnce(
+    clipboard.hasClipboardPicture.mockImplementationOnce(
       () => new Promise((r) => setTimeout(() => r(true), 30)),
     );
     const paste = vi.spyOn(useDiagramStore.getState(), "paste");
@@ -545,12 +535,13 @@ describe("handleCanvasKeyDown", () => {
     expect(prevented).toBe(true);
   });
 
-  it("lets modifier combinations that aren't ours (Cmd+L etc.) pass through", () => {
+  it("lets modifier combinations that aren't ours (Cmd+L, Cmd+S etc.) pass through", () => {
     const copy = vi.spyOn(useDiagramStore.getState(), "copySelection");
     const paste = vi.spyOn(useDiagramStore.getState(), "paste");
 
     expect(press("l", { meta: true }).prevented).toBe(false);
     expect(press("s", { meta: true }).prevented).toBe(false);
+    expect(press("o", { meta: true }).prevented).toBe(false);
 
     expect(copy).not.toHaveBeenCalled();
     expect(paste).not.toHaveBeenCalled();
@@ -569,9 +560,9 @@ describe("handleCanvasKeyDown", () => {
     expect(edges.every((e) => e.selected)).toBe(true);
   });
 
-  it("Cmd+A on an empty canvas is left alone", () => {
+  it("holds Cmd+A on an empty canvas too — the webview's would select the chat's words", () => {
     useDiagramStore.setState({ nodes: [], edges: [] });
-    expect(press("a", { meta: true }).prevented).toBe(false);
+    expect(press("a", { meta: true }).prevented).toBe(true);
   });
 
   it("Cmd+Z is undo, Cmd+Shift+Z is redo (existing behavior regression)", () => {
@@ -611,5 +602,101 @@ describe("handleCanvasKeyDown", () => {
 
     expect(press("Enter").prevented).toBe(false);
     expect(useDiagramStore.getState().editRequestId).toBeNull();
+  });
+});
+
+describe("a Space tap opens the image view (#279) — Space held to drag still pans", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  const image = (id: string) => {
+    const base = makeNode({ id, shape: "image" });
+    return { ...base, data: { ...base.data, src: PNG } };
+  };
+  const space = (
+    type: "down" | "up",
+    { repeat = false, tagName = "DIV", control = false } = {},
+  ) => {
+    const event = {
+      key: " ",
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      repeat,
+      target: {
+        tagName,
+        getAttribute: () => null,
+        isContentEditable: false,
+        closest: (sel: string) => (control && sel.includes("button") ? {} : null),
+      },
+      preventDefault: () => undefined,
+    } as unknown as KeyboardEvent;
+    if (type === "down") handleCanvasKeyDown(event);
+    else handleCanvasKeyUp(event);
+  };
+  const viewed = () => useCanvasUiStore.getState().imageView;
+  const pick = (...ids: string[]) =>
+    useDiagramStore.setState((s) => ({
+      nodes: s.nodes.map((n) => ({ ...n, selected: ids.includes(n.id) })),
+    }));
+
+  beforeEach(() => {
+    useCanvasUiStore.getState().setImageView(null);
+    useDiagramStore
+      .getState()
+      .loadDoc(makeDoc([image("img"), image("img2"), makeNode({ id: "box" })], []), null);
+  });
+
+  it("one image picked, Space pressed and let go — the view opens on it", () => {
+    pick("img");
+    space("down");
+    expect(viewed()).toBeNull();
+    space("up");
+    expect(viewed()).toBe("img");
+  });
+
+  it("a pointer press while Space is down is panning — nothing opens", () => {
+    pick("img");
+    space("down");
+    cancelSpaceTap();
+    space("up");
+    expect(viewed()).toBeNull();
+  });
+
+  it("Space held (repeating) is panning too", () => {
+    pick("img");
+    space("down");
+    space("down", { repeat: true });
+    space("up");
+    expect(viewed()).toBeNull();
+  });
+
+  it("two images, a box, or nothing picked — nothing opens", () => {
+    for (const ids of [["img", "img2"], ["box"], []]) {
+      pick(...ids);
+      space("down");
+      space("up");
+      expect(viewed(), ids.join()).toBeNull();
+    }
+  });
+
+  it("Space typed in a field or pressed on a button is theirs", () => {
+    pick("img");
+    space("down", { tagName: "INPUT" });
+    space("up", { tagName: "INPUT" });
+    space("down", { control: true });
+    space("up", { control: true });
+    expect(viewed()).toBeNull();
+  });
+
+  it("another key in between, or the pick changing, cancels the tap", () => {
+    pick("img");
+    space("down");
+    press("c", { meta: true });
+    space("up");
+    expect(viewed()).toBeNull();
+    space("down");
+    pick("img2");
+    space("up");
+    expect(viewed()).toBeNull();
   });
 });
