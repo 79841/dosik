@@ -23,6 +23,7 @@ import { EdgeMarkerDef } from "./edgeMarkers";
 import { edgePaint, edgeSiblings, landedEdge, layoutEdge, routingData } from "./edgeLayout";
 import { nearestSegmentIndex } from "./edgeMath";
 import { LabelPill } from "./LabelPill";
+import { remapTextStyle, sameTextStyle, type TextStyle } from "../../shared/lib/textStyle";
 import { startPointerDrag, type PointerDragHandlers } from "../../shared/lib/pointerDrag";
 
 // the selected line takes the accent (#158), whatever its own colour
@@ -315,19 +316,39 @@ export const LabeledEdge = ({
 
   const labelKey = (which: "center" | "start" | "end") =>
     which === "center" ? "label" : which === "start" ? "labelStart" : "labelEnd";
-  const commitLabel = (which: "center" | "start" | "end", value: string): void => {
-    useDiagramStore.getState().updateEdgeData(id, { [labelKey(which)]: value.trim() || undefined });
+  /**
+   * Writes a label and its style (#282) when either changed — the style's
+   * offsets moved onto the trimmed text the store keeps.
+   */
+  const writeLabel = (
+    which: "center" | "start" | "end",
+    value: string,
+    style: TextStyle | undefined,
+  ): void => {
+    const key = labelKey(which);
+    const trimmed = value.trim();
+    const next = trimmed || undefined;
+    const nextStyle = trimmed ? remapTextStyle(value, trimmed, style) : undefined;
+    const edge = useDiagramStore.getState().edges.find((e) => e.id === id);
+    if (!edge) return;
+    const same =
+      (edge.data?.[key] ?? undefined) === next &&
+      sameTextStyle(trimmed, nextStyle, edge.data?.textStyles?.[key]);
+    if (!same) {
+      useDiagramStore
+        .getState()
+        .updateEdgeData(id, { [key]: next, textStyles: { [key]: nextStyle } });
+    }
+  };
+  /** the edit ends: written when changed, then closed */
+  const commitLabel = (
+    which: "center" | "start" | "end",
+    value: string,
+    style: TextStyle | undefined,
+  ): void => {
+    writeLabel(which, value, style);
     setEdgeLabelEdit(null);
     forceRender((v) => v + 1);
-  };
-  /** Save's write (#219): the text so far, the editor stays open */
-  const writeLabel = (which: "center" | "start" | "end", value: string): void => {
-    const key = labelKey(which);
-    const next = value.trim() || undefined;
-    const edge = useDiagramStore.getState().edges.find((e) => e.id === id);
-    if (edge && edge.data?.[key] !== next) {
-      useDiagramStore.getState().updateEdgeData(id, { [key]: next });
-    }
   };
 
   // while a label is being edited the handles would overlap the input —
@@ -430,8 +451,8 @@ export const LabeledEdge = ({
           : undefined
       }
       onDoubleClick={() => setEdgeLabelEdit({ edgeId: id, which: slot.which })}
-      onCommitText={(text) => commitLabel(slot.which, text)}
-      onWriteText={(text) => writeLabel(slot.which, text)}
+      onCommitText={(text, style) => commitLabel(slot.which, text, style)}
+      onWriteText={(text, style) => writeLabel(slot.which, text, style)}
     />
   );
 

@@ -148,7 +148,8 @@ describe("only the label being edited goes to the layer above nodes (#93)", () =
     (which) => {
       useCanvasUiStore.getState().setEdgeLabelEdit({ edgeId: "e", which });
       const { container } = renderEdge();
-      const input = container.querySelector("input");
+      // the label is typed in the shapes' text editor (#282)
+      const input = container.querySelector('[role="textbox"]');
       expect(input).not.toBeNull();
       expect(layerOf(input)).toBe("above-nodes");
     },
@@ -160,7 +161,7 @@ describe("only the label being edited goes to the layer above nodes (#93)", () =
     const behind = container.querySelector('[data-layer="behind-nodes"]');
     // The start label ("from") isn't being edited, so it stays behind
     expect(behind?.textContent).toContain("from");
-    expect(behind?.querySelector("input")).toBeNull();
+    expect(behind?.querySelector('[role="textbox"]')).toBeNull();
     // The center pill being edited doesn't remain on the back layer (not drawn twice)
     expect(behind?.textContent).not.toContain("middle");
   });

@@ -1,11 +1,20 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TextSelection } from "prosemirror-state";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { useActiveTextEditor } from "../activeTextEditor";
 import { applyEditorMarks, editorMarksState, posToTextOffset } from "../editorMarks";
 import { editorViewOf, TEXT_BAR_ATTR, TextEditor } from "../TextEditor";
 import { textToDoc } from "../textDoc";
+
+// a mark key scrolls the selection into view — jsdom measures no ranges
+beforeAll(() => {
+  const none = () => [] as unknown as DOMRectList;
+  if (!Range.prototype.getClientRects) Range.prototype.getClientRects = none;
+  if (!Range.prototype.getBoundingClientRect) {
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+  }
+});
 
 const setup = (props: Partial<Parameters<typeof TextEditor>[0]> = {}) => {
   const onFinish = vi.fn();

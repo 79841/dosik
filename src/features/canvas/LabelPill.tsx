@@ -1,12 +1,9 @@
-import { useRef } from "react";
-
-import { useCommitDrafts } from "../../shared/lib/commitDrafts";
 import type { Point } from "../../shared/lib/edgeGeometry";
 import { PILL } from "../../shared/lib/labelPill";
 import { THEME_CANVAS_BG } from "../../shared/lib/palette";
 import { sizePx, type TextStyle } from "../../shared/lib/textStyle";
-import { PLAIN_TEXT } from "../../shared/ui/plainText";
 import { RichText } from "./RichText";
+import { TextEditor } from "./TextEditor";
 
 /** the label's whole size, where it differs from the pill's own 11px (#282) */
 const sizeStyle = (style: TextStyle | undefined) => {
@@ -24,15 +21,17 @@ export interface LabelPillProps {
   draggable?: boolean;
   onStartDrag?: (e: React.PointerEvent) => void;
   onDoubleClick: () => void;
-  /** ends the edit with this text */
-  onCommitText: (text: string) => void;
+  /** ends the edit with this text and its style (#282) */
+  onCommitText: (text: string, style: TextStyle | undefined) => void;
   /** writes this text and keeps editing — Save's request (#219) */
-  onWriteText: (text: string) => void;
+  onWriteText: (text: string, style: TextStyle | undefined) => void;
 }
 
 /**
- * The label's inline editor. Enter and blur end the edit with what is typed,
- * Escape with the old text; Save writes what is typed and leaves it open.
+ * The label's inline editor — the shapes' text editor (#282), so a line's
+ * label takes the same sizes and bold / italic / strikethrough, and the text
+ * bar floats over it. Enter, Tab and a click away end the edit with what is
+ * typed, Escape with the old text; Save writes what is typed and leaves it open.
  */
 const LabelEditor = ({
   text,
@@ -40,29 +39,22 @@ const LabelEditor = ({
   color,
   onCommitText,
   onWriteText,
-}: Pick<LabelPillProps, "text" | "style" | "color" | "onCommitText" | "onWriteText">) => {
-  const ref = useRef<HTMLInputElement>(null);
-  useCommitDrafts(true, () => {
-    if (ref.current) onWriteText(ref.current.value);
-  });
-  return (
-    <input
-      {...PLAIN_TEXT}
-      ref={ref}
-      autoFocus
-      defaultValue={text}
-      className="w-28 rounded border border-frame-dash bg-surface px-[5px] text-center text-[11px] font-medium outline-none"
-      style={{ color, ...sizeStyle(style) }}
-      onBlur={(e) => onCommitText(e.target.value)}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") onCommitText(text);
-      }}
-      onPointerDown={(e) => e.stopPropagation()}
-    />
-  );
-};
+}: Pick<LabelPillProps, "text" | "style" | "color" | "onCommitText" | "onWriteText">) => (
+  <TextEditor
+    value={text}
+    multiline={false}
+    styled
+    textStyle={style}
+    m={PILL.fontSize}
+    ariaLabel="Line label"
+    className="min-w-28 rounded border border-frame-dash bg-surface px-[5px] text-center text-[11px] font-medium"
+    style={{ color, ...sizeStyle(style) }}
+    onFinish={(how, value, _touched, next) =>
+      how === "cancel" ? onCommitText(text, style) : onCommitText(value, next)
+    }
+    onSave={(value, _touched, next) => onWriteText(value, next)}
+  />
+);
 
 /**
  * Edge label (#210 D7): the text sits on the line in the line's own colour, on

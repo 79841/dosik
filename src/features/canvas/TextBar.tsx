@@ -46,7 +46,9 @@ export const TextBar = () => {
       return;
     }
     const box = anchorOf(editor.view.dom).getBoundingClientRect();
-    const roomAbove = box.top - GAP - BAR_H >= 0;
+    // the room counts from the canvas's top — never over the toolbar above it
+    const top = editor.view.dom.closest(".react-flow")?.getBoundingClientRect().top ?? 0;
+    const roomAbove = box.top - GAP - BAR_H >= top;
     const next = {
       left: box.left + box.width / 2,
       top: roomAbove ? box.top - GAP - BAR_H : box.bottom + GAP,

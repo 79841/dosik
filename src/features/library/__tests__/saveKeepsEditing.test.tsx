@@ -158,7 +158,8 @@ describe("⌘S saves the text being typed and editing continues (#219)", () => {
     act(() => useCanvasUiStore.getState().setEdgeLabelEdit({ edgeId: "e", which: "center" }));
     const field = screen.getByRole("textbox");
     act(() => field.focus());
-    fireEvent.change(field, { target: { value: "retry" } });
+    // the label is typed in the shapes' text editor (#282)
+    typeText(field, "retry");
 
     await pressSave(field);
 

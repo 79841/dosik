@@ -76,8 +76,9 @@ describe("Text input fields turn off autocapitalize, autocorrect and spellcheck 
     // field away with the pages. #281 takes the shape's label textarea and the
     // edit bar's description, badge and member fields: the shape's texts are
     // typed in place, in the editor checked below. #282 adds the Text
-    // popover's px field and the right-click Size › Other… field)
-    expect(checked).toBe(13);
+    // popover's px field and the right-click Size › Other… field, and takes
+    // the line label's input: a label is typed in the shapes' editor too)
+    expect(checked).toBe(12);
   });
 
   it("Every rich text editor turns the three off on its editable element (#281)", () => {
