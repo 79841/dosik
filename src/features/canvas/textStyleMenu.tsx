@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { keyshortcuts, shortcutLabel } from "../../shared/lib/shortcutLabel";
-import { normalizeTextSize, sizePx, TEXT_STEPS, type TextStep } from "../../shared/lib/textStyle";
+import { parsePx, sizePx, TEXT_STEPS, type TextStep } from "../../shared/lib/textStyle";
 import { PLAIN_TEXT } from "../../shared/ui/plainText";
 import {
   applyWholeEdit,
@@ -147,9 +147,8 @@ const OtherSize = ({
           onKeyDown={(ev) => {
             ev.stopPropagation();
             if (ev.key === "Enter") {
-              const n = Number(value.trim());
-              const size = value.trim() === "" ? undefined : normalizeTextSize(n);
-              if (typeof size === "number") onSet(size);
+              const size = parsePx(value);
+              if (size !== undefined) onSet(size);
             } else if (ev.key === "Escape") {
               onBack();
             }

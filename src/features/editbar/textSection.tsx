@@ -176,7 +176,7 @@ const PxField = ({
   keepOnUnmount.current = keep;
   useEffect(() => () => keepOnUnmount.current(), []);
   return (
-    <label className="flex h-[30px] w-[46px] shrink-0 items-center justify-between gap-0.5 rounded-md bg-frame px-[7px] text-[12px] text-ink tabular-nums focus-within:bg-surface focus-within:ring-1 focus-within:ring-focus">
+    <label className="flex h-[30px] w-[50px] shrink-0 items-center justify-between gap-px rounded-md bg-frame px-[5px] text-[12px] text-ink tabular-nums focus-within:bg-surface focus-within:ring-1 focus-within:ring-focus">
       <input
         {...PLAIN_TEXT}
         type="text"

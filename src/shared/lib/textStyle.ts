@@ -279,7 +279,10 @@ export const remapTextStyle = (
   for (const ch of to) {
     for (let k = 0; k < ch.length; k++) {
       const want = ch[k];
-      while (i < from.length && from[i] !== want) i++;
+      // cleaning turns any run of white space (a tab, a no-break space) into one space
+      const matches = (c: string | undefined) =>
+        c === want || (want === " " && c !== undefined && /\s/.test(c) && c !== "\n");
+      while (i < from.length && !matches(from[i])) i++;
       kept.push(letters[i] ?? resolve(parts(from, style).whole));
       i++;
     }
@@ -313,6 +316,13 @@ export interface TextRunLine {
 
 /** a text as lines of runs that share their marks — what the canvas and the SVG draw */
 export const textRuns = (text: string, style: TextStyle | undefined, m: number): TextRunLine[] => {
+  // no style: one plain run a line, as most texts are
+  if (!style) {
+    return text.split("\n").map((line) => ({
+      runs: line ? [{ text: line, px: m, bold: false, italic: false, strike: false }] : [],
+      px: m,
+    }));
+  }
   const { whole, spans } = parts(text, style);
   const letters = lettersOf(text.length, whole, spans);
   const wholePx = sizePx(whole.size, m);
@@ -405,10 +415,10 @@ export const marksState = (
 ): MarksState => {
   const { whole, spans } = parts(text, style);
   const letters = lettersOf(text.length, whole, spans);
+  // a line break is a letter of the string but draws nothing: it counts for no mark
+  const inRange = letters.filter((_, i) => i >= from && i < to && text[i] !== "\n");
   const picked =
-    from < to
-      ? letters.slice(from, to)
-      : [letters[Math.max(0, from - 1)] ?? letters[0] ?? resolve(whole)];
+    inRange.length > 0 ? inRange : [letters[Math.max(0, from - 1)] ?? letters[0] ?? resolve(whole)];
   const all = (key: "bold" | "italic" | "strike") => picked.every((l) => l[key]);
   const pxs = new Set(picked.map((l) => sizePx(l.size, m)));
   const size = picked[0]?.size ?? "M";
@@ -422,10 +432,21 @@ export const marksState = (
 
 // ── the bridge ────────────────────────────────────────────────────────────────
 
-const SIZE_ERROR = "must be S, M, L, XL or a number 8–96";
+const SIZE_ERROR = "must be S, M, L, XL or a whole number 8–96";
 const validSize = (v: unknown): boolean =>
   (typeof v === "string" && (TEXT_STEPS as readonly string[]).includes(v)) ||
-  (typeof v === "number" && Number.isFinite(v) && v >= TEXT_PX_MIN && v <= TEXT_PX_MAX);
+  (typeof v === "number" && Number.isInteger(v) && v >= TEXT_PX_MIN && v <= TEXT_PX_MAX);
+
+/** more spans than any text needs — a bound on what one request makes the canvas lay out */
+export const MAX_TEXT_SPANS = 500;
+
+/** a px typed in a field: a number within 8–96, made whole — none for an empty or other entry */
+export const parsePx = (value: string): number | undefined => {
+  const n = Number(value.trim());
+  if (value.trim() === "" || !Number.isFinite(n)) return undefined;
+  const size = normalizeTextSize(n);
+  return typeof size === "number" ? size : undefined;
+};
 
 const markErrors = (key: string, value: unknown, path: string): string[] => {
   if (key === "bold" || key === "italic" || key === "strike") {
@@ -447,6 +468,10 @@ export const textStyleErrors = (value: unknown, path: string): string[] => {
     } else if (key === "spans") {
       if (!Array.isArray(v)) {
         errors.push(`${path}.spans must be an array`);
+        continue;
+      }
+      if (v.length > MAX_TEXT_SPANS) {
+        errors.push(`${path}.spans has more than ${MAX_TEXT_SPANS} spans`);
         continue;
       }
       v.forEach((span, i) => {

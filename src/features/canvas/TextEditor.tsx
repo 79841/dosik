@@ -297,7 +297,7 @@ export const TextEditor = ({
     });
     viewRef.current = view;
     views.set(view.dom, view);
-    if (styled) setActiveTextEditor(view, m);
+    if (styled) setActiveTextEditor(view, m, () => finish("commit"));
     view.focus();
     return () => {
       closed = true;

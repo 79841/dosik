@@ -1,10 +1,10 @@
 import { useStore } from "@xyflow/react";
 import { Bold, Check, ChevronDown, Italic, Strikethrough } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { FOCUS_RING } from "../../shared/lib/palette";
-import { normalizeTextSize, sizePx, TEXT_STEPS, type TextSize } from "../../shared/lib/textStyle";
+import { parsePx, sizePx, TEXT_STEPS, type TextSize } from "../../shared/lib/textStyle";
 import { IconButton } from "../../shared/ui/IconButton";
 import { useActiveTextEditor } from "./activeTextEditor";
 import { applyEditorMarks, editorMarksState } from "./editorMarks";
@@ -34,7 +34,6 @@ export const TextBar = () => {
   useStore((s) => s.transform);
   const [listOpen, setListOpen] = useState(false);
   const [other, setOther] = useState<string | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number; below: boolean } | null>(null);
 
   // re-placed after every render: the text, its shape or the view may have moved
@@ -72,14 +71,20 @@ export const TextBar = () => {
     setListOpen(false);
     setOther(null);
   };
+  /** the px field's size, set — unless it still shows what the text is drawn at */
   const setOtherSize = () => {
-    const size = normalizeTextSize(Number(other));
-    if (other !== null && other.trim() !== "" && size !== undefined) pick(size);
+    const size = other === null ? undefined : parsePx(other);
+    if (size === undefined || other === otherStart) {
+      setListOpen(false);
+      setOther(null);
+    } else {
+      pick(size);
+    }
   };
+  const otherStart = String(px ?? m);
 
   return createPortal(
     <div
-      ref={ref}
       {...{ [TEXT_BAR_ATTR]: "" }}
       role="toolbar"
       aria-label="Text"
@@ -109,7 +114,7 @@ export const TextBar = () => {
             role="menu"
             aria-label="Text size"
             // opens upward so the words stay in sight; down when the bar sits under the shape
-            className={`absolute left-0 z-50 flex w-36 flex-col rounded-[10px] bg-surface p-1 shadow-popover ${place.below ? "top-full mt-2" : "bottom-full mb-2"}`}
+            className={`absolute left-0 z-50 flex w-[148px] flex-col rounded-[10px] bg-surface p-1 shadow-popover ${place.below ? "top-full mt-1" : "bottom-full mb-1"}`}
           >
             {TEXT_STEPS.map((s) => (
               <button
@@ -134,7 +139,7 @@ export const TextBar = () => {
                 type="button"
                 role="menuitem"
                 onMouseDown={keepFocus}
-                onClick={() => setOther(String(px ?? m))}
+                onClick={() => setOther(otherStart)}
                 className={`flex h-7 items-center rounded-md px-2 pl-7 text-[12px] font-medium text-ink hover:bg-hover ${FOCUS_RING}`}
               >
                 Other size…
@@ -165,7 +170,18 @@ export const TextBar = () => {
                         view.focus();
                       }
                     }}
-                    className="h-6 w-[46px] appearance-none rounded-[5px] bg-surface px-1.5 text-right text-[12px] font-semibold text-ink tabular-nums outline-none ring-[1.5px] ring-ink [&::-webkit-inner-spin-button]:appearance-none"
+                    className="h-6 w-[46px] appearance-none rounded-[5px] bg-surface px-1.5 text-right text-[12px] font-semibold text-ink tabular-nums outline-none ring-[1.5px] ring-ink ring-inset [&::-webkit-inner-spin-button]:appearance-none"
+                    // a click away from here keeps the text, as one away from the text does
+                    onBlur={(e) => {
+                      const next = e.relatedTarget;
+                      if (
+                        next instanceof Node &&
+                        (e.currentTarget.closest(`[${TEXT_BAR_ATTR}]`)?.contains(next) ||
+                          view.dom.contains(next))
+                      )
+                        return;
+                      editor.commit();
+                    }}
                   />
                   <span className="text-[11px] text-muted">px</span>
                 </label>

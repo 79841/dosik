@@ -131,7 +131,8 @@ describe("the Text popover — a row per text (#282, EditBar-Shared 2–8)", () 
       ],
       ["b", "e"],
     );
-    expect(rowNames(dialog)).toEqual(["Names", "Descriptions", "Line labels"]);
+    // one of a kind reads singular, with its count
+    expect(rowNames(dialog)).toEqual(["Name", "Description", "Line labels"]);
   });
 });
 

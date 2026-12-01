@@ -10,6 +10,8 @@ export interface ActiveTextEditor {
   view: EditorView;
   /** the text's own size, its M, in px */
   m: number;
+  /** keeps what is typed and closes the text — a click away from the bar's px field */
+  commit: () => void;
   tick: number;
 }
 
@@ -17,8 +19,8 @@ export const useActiveTextEditor = create<{ editor: ActiveTextEditor | null }>((
   editor: null,
 }));
 
-export const setActiveTextEditor = (view: EditorView, m: number): void =>
-  useActiveTextEditor.setState({ editor: { view, m, tick: 0 } });
+export const setActiveTextEditor = (view: EditorView, m: number, commit: () => void): void =>
+  useActiveTextEditor.setState({ editor: { view, m, commit, tick: 0 } });
 
 export const touchActiveTextEditor = (view: EditorView): void => {
   const editor = useActiveTextEditor.getState().editor;

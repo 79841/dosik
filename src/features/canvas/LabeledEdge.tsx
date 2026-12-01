@@ -343,10 +343,10 @@ export const LabeledEdge = ({
   /** the edit ends: written when changed, then closed */
   const commitLabel = (
     which: "center" | "start" | "end",
-    value: string,
+    value: string | null,
     style: TextStyle | undefined,
   ): void => {
-    writeLabel(which, value, style);
+    if (value !== null) writeLabel(which, value, style);
     setEdgeLabelEdit(null);
     forceRender((v) => v + 1);
   };

@@ -1,8 +1,10 @@
 import { Check, ChevronRight } from "lucide-react";
 import { type KeyboardEvent, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const ITEM =
-  "flex w-full items-center gap-3 rounded-md px-3 py-1.5 text-left text-[12px] font-medium transition-colors focus-visible:bg-hover disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent";
+import { FOCUS_ITEM } from "../../shared/lib/palette";
+
+// the shared menus' keyboard focus: the hover fill, never the webview's own ring (#178)
+const ITEM = `flex w-full items-center gap-3 rounded-md px-3 py-1.5 text-left text-[12px] font-medium transition-colors disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent ${FOCUS_ITEM}`;
 
 /**
  * One item of a canvas right-click menu (#139, #281): its label and, on the

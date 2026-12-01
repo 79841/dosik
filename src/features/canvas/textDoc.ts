@@ -93,7 +93,7 @@ const sameLetter = (a: Resolved | undefined, b: Resolved | undefined): boolean =
   a.size === b.size;
 
 /** a text node's marks as a letter's */
-const resolvedOf = (marks: readonly Mark[]): Resolved => ({
+export const resolvedOf = (marks: readonly Mark[]): Resolved => ({
   bold: marks.some((mk) => mk.type.name === "bold"),
   italic: marks.some((mk) => mk.type.name === "italic"),
   strike: marks.some((mk) => mk.type.name === "strike"),

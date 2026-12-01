@@ -129,7 +129,12 @@ export const textRows = (
     const texts = groups.get(key);
     if (!texts) return [];
     return [
-      { label: (several ? MANY : ONE)[key], ...(several ? { count: texts.length } : {}), texts },
+      // a count of one reads singular — "Description · 1"
+      {
+        label: (several && texts.length > 1 ? MANY : ONE)[key],
+        ...(several ? { count: texts.length } : {}),
+        texts,
+      },
     ];
   });
 };

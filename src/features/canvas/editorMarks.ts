@@ -2,7 +2,7 @@ import type { Node as DocNode, Mark } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 
 import { type MarksState, marksState, stepOf, type TextMarks } from "../../shared/lib/textStyle";
-import { docToStyle, docToText, sizeMark, textSchema } from "./textDoc";
+import { docToStyle, docToText, resolvedOf, sizeMark, textSchema } from "./textDoc";
 
 /** a document position as an offset in the text (UTF-16), line breaks counting one */
 export const posToTextOffset = (doc: DocNode, pos: number): number => {
@@ -20,20 +20,16 @@ export const posToTextOffset = (doc: DocNode, pos: number): number => {
 };
 
 const fromMarks = (marks: readonly Mark[], m: number): MarksState => {
-  const size = marks.find((mk) => mk.type.name === "size")?.attrs.size ?? "M";
-  return {
-    bold: marks.some((mk) => mk.type.name === "bold"),
-    italic: marks.some((mk) => mk.type.name === "italic"),
-    strike: marks.some((mk) => mk.type.name === "strike"),
-    size: stepOf(size, m) ?? size,
-  };
+  const l = resolvedOf(marks);
+  return { bold: l.bold, italic: l.italic, strike: l.strike, size: stepOf(l.size, m) ?? l.size };
 };
 
 /** what the editor's selection has — for a caret, what will be typed next (#282) */
 export const editorMarksState = (view: EditorView, m: number): MarksState => {
   const { state } = view;
   const { from, to, empty } = state.selection;
-  if (empty && state.storedMarks) return fromMarks(state.storedMarks, m);
+  // a caret types with what the editor will give the next letter — stored marks, or the letter's before it
+  if (empty) return fromMarks(state.storedMarks ?? state.selection.$from.marks(), m);
   const text = docToText(state.doc);
   const style = docToStyle(state.doc, undefined);
   return marksState(

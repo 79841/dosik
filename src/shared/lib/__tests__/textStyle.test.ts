@@ -6,6 +6,7 @@ import {
   marksState,
   normalizeTextSize,
   normalizeTextStyle,
+  parsePx,
   setWholeMarks,
   sizePx,
   styleOfLetters,
@@ -280,7 +281,7 @@ describe("textStyleErrors — what the bridge refuses", () => {
       ),
     ).toEqual([
       "t.bold must be a boolean",
-      "t.size must be S, M, L, XL or a number 8–96",
+      "t.size must be S, M, L, XL or a whole number 8–96",
       "t.spans[0].from must be a whole number ≥ 0",
       "t.spans[0].to must be a whole number ≥ 0",
       "t.spans[1] must be an object",
@@ -288,7 +289,7 @@ describe("textStyleErrors — what the bridge refuses", () => {
     ]);
     expect(textStyleErrors(4, "t")).toEqual(["t must be an object"]);
     expect(textStyleErrors({ size: 200 }, "t")).toEqual([
-      "t.size must be S, M, L, XL or a number 8–96",
+      "t.size must be S, M, L, XL or a whole number 8–96",
     ]);
   });
 });
@@ -335,5 +336,53 @@ describe("remapTextStyle — a style kept through the store's cleaning", () => {
       true,
     );
     expect(sameTextStyle("abc", { bold: true }, undefined)).toBe(false);
+  });
+});
+
+describe("review fixes (#282)", () => {
+  it("marksState: a line break counts for no mark — two bold lines read bold, one size reads it", () => {
+    const style = {
+      spans: [
+        { from: 0, to: 2, bold: true, size: "L" as const },
+        { from: 3, to: 5, bold: true, size: "L" as const },
+      ],
+    };
+    expect(marksState("ab\ncd\nef", style, 0, 5, 12)).toEqual({
+      bold: true,
+      italic: false,
+      strike: false,
+      size: "L",
+    });
+  });
+
+  it("remapTextStyle: a tab or a no-break space cleaned to a space keeps the marks on their word", () => {
+    expect(
+      remapTextStyle("a\tb bold", "a b bold", { spans: [{ from: 4, to: 8, bold: true }] }),
+    ).toEqual({
+      spans: [{ from: 4, to: 8, bold: true }],
+    });
+    expect(
+      remapTextStyle("a\u00a0b bold", "a b bold", { spans: [{ from: 4, to: 8, bold: true }] }),
+    ).toEqual({
+      spans: [{ from: 4, to: 8, bold: true }],
+    });
+  });
+
+  it("the bridge refuses a px that is not whole, and too many spans", () => {
+    expect(textStyleErrors({ size: 12.5 }, "t")).toEqual([
+      "t.size must be S, M, L, XL or a whole number 8–96",
+    ]);
+    const spans = Array.from({ length: 501 }, (_, i) => ({ from: i, to: i + 1, bold: true }));
+    expect(textStyleErrors({ spans }, "t")).toEqual(["t.spans has more than 500 spans"]);
+  });
+
+  it("parsePx: a typed size made whole and kept within 8–96", () => {
+    expect([parsePx("14"), parsePx(" 200 "), parsePx("11.5"), parsePx(""), parsePx("x")]).toEqual([
+      14,
+      96,
+      12,
+      undefined,
+      undefined,
+    ]);
   });
 });

@@ -35,7 +35,7 @@ describe("textStylesErrors — what an agent sent, part by part (#282)", () => {
         "node.textStyles",
       ),
     ).toEqual([
-      "node.textStyles.label.size must be S, M, L, XL or a number 8–96",
+      "node.textStyles.label.size must be S, M, L, XL or a whole number 8–96",
       "node.textStyles.badge is not a styled text (label, description, attributes, methods, columns)",
     ]);
     expect(
@@ -75,7 +75,7 @@ describe("text styles over the bridge (#282)", () => {
       node: { id: "a", label: "Hi", x: 0, y: 0, textStyles: { label: { size: 4 } } },
     });
     expect(result.errors).toEqual([
-      "add_node: node.textStyles.label.size must be S, M, L, XL or a number 8–96",
+      "add_node: node.textStyles.label.size must be S, M, L, XL or a whole number 8–96",
     ]);
     expect(store().nodes).toEqual([]);
   });

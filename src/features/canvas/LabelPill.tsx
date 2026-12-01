@@ -21,8 +21,8 @@ export interface LabelPillProps {
   draggable?: boolean;
   onStartDrag?: (e: React.PointerEvent) => void;
   onDoubleClick: () => void;
-  /** ends the edit with this text and its style (#282) */
-  onCommitText: (text: string, style: TextStyle | undefined) => void;
+  /** ends the edit with this text and its style (#282) — `null`: nothing to write (Esc, untouched) */
+  onCommitText: (text: string | null, style?: TextStyle) => void;
   /** writes this text and keeps editing — Save's request (#219) */
   onWriteText: (text: string, style: TextStyle | undefined) => void;
 }
@@ -49,8 +49,9 @@ const LabelEditor = ({
     ariaLabel="Line label"
     className="min-w-28 rounded border border-frame-dash bg-surface px-[5px] text-center text-[11px] font-medium"
     style={{ color, ...sizeStyle(style) }}
-    onFinish={(how, value, _touched, next) =>
-      how === "cancel" ? onCommitText(text, style) : onCommitText(value, next)
+    // Esc or untouched writes nothing — never over a label an agent changed meanwhile
+    onFinish={(how, value, touched, next) =>
+      how === "cancel" || !touched ? onCommitText(null) : onCommitText(value, next)
     }
     onSave={(value, _touched, next) => onWriteText(value, next)}
   />
@@ -80,6 +81,8 @@ export const LabelPill = ({
   // z-30: above the z-20 segment grips — the default label spot (t=0.5) can
   // coincide with a grip, which must not steal the label's double-click (#76)
   <div
+    // the text bar centres over the label (#282)
+    data-label-pill
     className="nodrag nopan absolute z-30"
     style={{
       transform: `translate(-50%, -50%) translate(${point.x}px, ${point.y}px)`,
