@@ -131,3 +131,13 @@ export const ICON_LABELS: Record<IconId, string> = {
   image: "Image / Media",
   video: "Video",
 };
+
+/**
+ * The icon picker's search (#281): the icons whose name holds the query,
+ * ignoring case and the spaces around it, in the set's order. A blank query
+ * keeps them all.
+ */
+export const matchIcons = (query: string): IconId[] => {
+  const q = query.trim().toLowerCase();
+  return q ? ICON_IDS.filter((id) => ICON_LABELS[id].toLowerCase().includes(q)) : [...ICON_IDS];
+};

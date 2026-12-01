@@ -11,7 +11,6 @@ import type {
   DiagramNode,
   LifelineActivation,
   PaletteColor,
-  ShapeKind,
 } from "../../shared/lib/types";
 
 export interface SelectionEditing {
@@ -21,10 +20,16 @@ export interface SelectionEditing {
   selectedEdges: DiagramEdge[];
   firstNode: DiagramNode | undefined;
   firstEdge: DiagramEdge | undefined;
+  /**
+   * the one shape picked, with no line beside it — the edit bar's parts
+   * (description, badge, icon, a class's rows…) are about one shape (#281)
+   */
+  soleShape: DiagramNode | undefined;
+  /** the colour every picked shape shares — undefined when they differ (#281) */
+  sharedColor: PaletteColor | undefined;
   /** the selection is exactly one lifeline — activation editing target */
   soleLifeline: DiagramNode | undefined;
   setNodeColor: (color: PaletteColor) => void;
-  setNodeShape: (shape: ShapeKind) => void;
   patchEdges: (patch: Partial<NonNullable<DiagramEdge["data"]>>) => void;
   /** Replaces a lifeline's activations (sanitized; unusable input is a no-op). */
   patchActivations: (nodeId: string, activations: LifelineActivation[]) => void;
@@ -39,8 +44,6 @@ export interface SelectionEditing {
   /** every selected lifeline — the align actions operate on these */
   selectedLifelines: DiagramNode[];
   alignLifelines: (mode: "tops" | "distribute") => void;
-  /** false when any selected node has edges — a frame has no handles to keep them */
-  canBecomeFragment: boolean;
   /** the selection is exactly one fragment — frame editing target */
   soleFragment: DiagramNode | undefined;
   /** the one selected class box, when exactly one shape is selected */
@@ -77,11 +80,12 @@ export const useSelectionEditing = (): SelectionEditing => {
   const reverseEdge = useDiagramStore((s) => s.reverseEdge);
   const alignLifelines = useDiagramStore((s) => s.alignLifelines);
   const setNodeZ = useDiagramStore((s) => s.setNodeZ);
-  const setNodeStyleForShape = useDiagramStore((s) => s.setNodeStyleForShape);
 
   const selectedNodes = nodes.filter((n) => n.selected);
   const selectedEdges = edges.filter((e) => e.selected);
   const shapeNodes = pickedShapes(nodes);
+  const firstColor = shapeNodes[0]?.data.color;
+  const sharedColor = shapeNodes.every((n) => n.data.color === firstColor) ? firstColor : undefined;
   const selectedLifelines = shapeNodes.filter((n) => n.data.shape === "lifeline");
   const soleFragment =
     shapeNodes.length === 1 && shapeNodes[0]?.data.shape === "fragment" ? shapeNodes[0] : undefined;
@@ -125,31 +129,14 @@ export const useSelectionEditing = (): SelectionEditing => {
     selectedEdges,
     firstNode: shapeNodes[0],
     firstEdge: selectedEdges[0],
+    soleShape: shapeNodes.length === 1 && selectedEdges.length === 0 ? shapeNodes[0] : undefined,
+    sharedColor,
     soleLifeline,
     setNodeColor: (color) =>
       useDiagramStore.getState().setNodesColor(
         shapeNodes.map((n) => n.id),
         color,
       ),
-    setNodeShape: (shape) => {
-      for (const n of shapeNodes) {
-        // a frame is an area, not a box — it neither becomes nor turns into one (#170 D8)
-        if (shape === "frame" || n.data.shape === "frame") continue;
-        // a frame has no handles, so a connected node turned into one would
-        // strand its edges (present in the file, absent on canvas)
-        if (
-          shape === "fragment" &&
-          n.data.shape !== "fragment" &&
-          edges.some((e) => e.source === n.id || e.target === n.id)
-        )
-          continue;
-        // an image is its picture (#8): nothing becomes one without a picture
-        if (shape === "image" && n.data.shape !== "image") continue;
-        updateNodeData(n.id, { shape });
-        // style follows the shape (frames are click-through, boxes are not)
-        setNodeStyleForShape(n.id, shape);
-      }
-    },
     patchEdges: (patch) => {
       for (const edge of selectedEdges) updateEdgeData(edge.id, patch);
     },
@@ -178,10 +165,6 @@ export const useSelectionEditing = (): SelectionEditing => {
       );
     },
     canAddActivation: soleLifeline ? nextActivationSpan(soleLifeline) !== null : false,
-    canBecomeFragment: shapeNodes.every(
-      (n) =>
-        n.data.shape === "fragment" || !edges.some((e) => e.source === n.id || e.target === n.id),
-    ),
     soleFragment,
     soleClass,
     soleEntity,

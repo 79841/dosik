@@ -87,6 +87,8 @@ export interface DiagramState {
   /** Deselects everything — the chat's selection chip clears it this way. */
   clearSelection: () => void;
   selectForContextMenu: (nodeId: string) => void;
+  /** this shape alone picked, no line — a double-click on a shape's icon (#281) */
+  selectOnly: (nodeId: string) => void;
   /** every shape and line picked — the empty canvas's Select all, ⌘A (#281); false when there is nothing */
   selectAll: () => boolean;
 
@@ -221,12 +223,6 @@ export interface DiagramState {
     framesAdjusted?: number;
     reason?: "too-few" | "unchanged";
   };
-  /**
-   * Re-derives a node's React Flow `style` from its shape. Frames are
-   * click-through; every other shape must not be. No history frame — callers
-   * pair it with the shape change that already committed.
-   */
-  setNodeStyleForShape: (nodeId: string, shape: ShapeKind) => void;
   deleteElements: (nodeIds: string[], edgeIds: string[]) => void;
 
   /**

@@ -1,25 +1,26 @@
 import {
-  AlignHorizontalDistributeCenter,
   ArrowLeftRight,
-  Boxes,
   Braces,
-  BringToFront,
   ChartGantt,
   Frame,
   GitFork,
-  Group,
+  Layers,
+  ListPlus,
   Maximize2,
   MoveRight,
   RotateCcw,
   Route,
-  SendToBack,
+  Smile,
   Spline,
+  SquareFunction,
+  SquarePlus,
+  Tag,
   Tags,
+  TextAlignStart,
   Trash2,
   Type,
-  Ungroup,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { takesDecor } from "../../shared/lib/nodeDecor";
 import { useDiagramStore } from "../../shared/lib/store";
@@ -36,12 +37,13 @@ import {
 import { useContentWidth } from "../../shared/lib/sidebarLayout";
 import { useOutsideDismiss } from "../../shared/lib/useOutsideDismiss";
 import { ICON_STROKE, IconButton, TOOL_ICON_SIZE } from "../../shared/ui/IconButton";
-import type { DiagramEdge } from "../../shared/lib/types";
+import type { DiagramEdge, DiagramNode } from "../../shared/lib/types";
+import { useCanvasUiStore } from "../canvas/canvasUiStore";
+import { barTextEdit, barTextLabel, type NodeTextPart } from "../canvas/nodeTextParts";
 import { openImageView, soleImage } from "../canvas/openImageView";
 import { useSelectionEditing } from "../inspector/useSelectionEditing";
-import { ShapePreview } from "../palette/ShapePreview";
 import {
-  AlignSection,
+  ArrangeSection,
   ClassSection,
   ColorDot,
   EdgeColorSection,
@@ -55,7 +57,6 @@ import {
   PathSection,
   RelationSection,
   SectionLabel,
-  ShapeSection,
   TextSection,
 } from "./sections";
 
@@ -138,6 +139,8 @@ const Panel = ({
   open,
   onToggle,
   wide,
+  width,
+  action,
   children,
 }: {
   label: string;
@@ -146,10 +149,27 @@ const Panel = ({
   onToggle: () => void;
   /** member lists and relation grids need more room than a row of swatches */
   wide?: boolean;
+  /** a fixed width, as the design draws it — the icon grid's seven columns, Arrange's two */
+  width?: number;
+  /** a control at the right of the popover's title — the icon picker's Remove */
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
+  const triggerId = useId();
+  // closed with Esc from inside, its focus would fall to the page: it comes
+  // back to the button, as a menu's does (#281). A click away keeps the focus
+  // where the click put it.
+  const wasOpen = useRef(open);
+  const escaped = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open && escaped.current && document.activeElement === document.body) {
+      document.getElementById(triggerId)?.focus();
+    }
+    escaped.current = false;
+    wasOpen.current = open;
+  }, [open, triggerId]);
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
     const box = ref.current.getBoundingClientRect();
@@ -168,8 +188,15 @@ const Panel = ({
     if (next !== shift) setShift(next);
   });
   return (
-    <div className="relative">
+    // Esc on the button or inside the popover — either way the focus comes back to the button
+    <div
+      className="relative"
+      onKeyDown={(ev) => {
+        if (ev.key === "Escape") escaped.current = true;
+      }}
+    >
       <IconButton
+        id={triggerId}
         label={label}
         size={32}
         tooltip="above"
@@ -184,15 +211,25 @@ const Panel = ({
           ref={ref}
           role="dialog"
           aria-label={label}
-          style={{ transform: `translateX(calc(-50% + ${shift}px))` }}
+          style={{
+            transform: `translateX(calc(-50% + ${shift}px))`,
+            ...(width ? { width } : {}),
+          }}
           // a long member list or many activation rows must scroll, not run
           // off the top of the window
           // above the neighbouring buttons' tooltips, which share the bar's layer
           className={`absolute bottom-full left-1/2 z-50 mb-3 max-h-[min(60vh,32rem)] overflow-y-auto rounded-lg bg-surface p-3 shadow-popover ring-1 ring-line ${
-            wide ? "w-72" : "w-60"
+            width ? "" : wide ? "w-72" : "w-60"
           }`}
         >
-          <SectionLabel>{label}</SectionLabel>
+          {action ? (
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <SectionLabel flush>{label}</SectionLabel>
+              {action}
+            </div>
+          ) : (
+            <SectionLabel>{label}</SectionLabel>
+          )}
           {children}
         </div>
       ) : null}
@@ -201,6 +238,9 @@ const Panel = ({
 };
 
 const Divider = () => <div className="mx-1 h-4 w-px bg-line" />;
+
+/** a removal in a popover's title row — quiet until pointed at, then the danger colour */
+const TEXT_REMOVE = "text-muted-strong hover:bg-hover hover:text-danger";
 
 /**
  * Editing the selection, from a bar at the bottom of the canvas (#159) — the
@@ -286,20 +326,26 @@ export const EditBar = () => {
 
   const node = e.firstNode;
   const edge = e.firstEdge;
+  // the parts are about one shape, with no line beside it (#281)
+  const sole = e.soleShape;
+  const soleKind = sole?.data.shape;
+  // an image has nothing drawn to colour (#281)
+  const coloured = node !== undefined && soleKind !== "image";
+  // a box takes a description, a badge and an icon above its name
+  const decor = soleKind !== undefined && takesDecor(soleKind);
+  const takesIcon = decor || soleKind === "icon";
   // the sections the selection offers right now; an open one that is no longer
   // among them (the bar went away, undo turned the class back into a box)
   // closes rather than popping up again later by itself
   const offered = new Set<string>([
-    // a frame is an area, not a box: it takes no other shape (#170 D8)
-    ...(node ? ["color"] : []),
+    ...(coloured ? ["color"] : []),
     // drawn texts are typed on the canvas (#281); an image's alt text is not drawn
-    ...(node?.data.shape === "image" ? ["text"] : []),
-    ...(node && node.data.shape !== "frame" ? ["shape"] : []),
-    ...(node && (node.data.shape === "icon" || takesDecor(node.data.shape)) ? ["icon"] : []),
-    ...(e.soleClass ? ["class"] : []),
-    ...(e.soleLifeline ? ["lifeline"] : []),
-    ...(e.soleFragment ? ["fragment"] : []),
-    ...(e.selectedLifelines.length >= 2 ? ["align"] : []),
+    ...(soleKind === "image" ? ["text"] : []),
+    ...(takesIcon ? ["icon"] : []),
+    ...(soleKind === "class" ? ["class"] : []),
+    ...(soleKind === "lifeline" ? ["lifeline"] : []),
+    ...(soleKind === "fragment" ? ["fragment"] : []),
+    ...(node ? ["arrange"] : []),
     ...(edge ? ["edge-color", "line", "path", "ends", "labels", "relation"] : []),
   ]);
   const stale = open !== null && !offered.has(open);
@@ -307,10 +353,39 @@ export const EditBar = () => {
   useEffect(() => {
     if (stale) closeSection();
   }, [stale]);
+  // a double-click on a box's icon asks for the picker its Icon button opens (#281)
+  const request = useCanvasUiStore((s) => s.editBarRequest);
+  useEffect(() => {
+    if (request === null) return;
+    useCanvasUiStore.getState().setEditBarRequest(null);
+    if (request === "icon" && takesIcon) setOpen("icon");
+  }, [request, takesIcon]);
 
   if (!visible) return null;
   const toggle = (id: string) => () => setOpen((prev) => (prev === id ? null : id));
   const panel = (id: string) => ({ open: open === id, onToggle: toggle(id) });
+  /**
+   * A part the shape can take — a description, a badge, a class's stereotype
+   * or a row: it opens the text on the shape, a new one when there is none
+   * (the right-click menu's Add …), the one there otherwise (#281)
+   */
+  const partButton = (shape: DiagramNode, part: NodeTextPart, glyph: React.ReactNode) => (
+    <IconButton
+      key={part}
+      label={barTextLabel(shape.data, part)}
+      size={32}
+      tooltip="above"
+      onClick={() => {
+        closeSection();
+        const { adding } = barTextEdit(shape.data, part);
+        useCanvasUiStore
+          .getState()
+          .setNodeTextEdit({ nodeId: shape.id, part, ...(adding ? { adding } : {}) });
+      }}
+    >
+      {glyph}
+    </IconButton>
+  );
 
   return (
     <div
@@ -329,24 +404,26 @@ export const EditBar = () => {
     >
       {node ? (
         <>
-          <Panel label="Color" glyph={<ColorDot color={node.data.color} />} {...panel("color")}>
-            <NodeColorSection e={e} />
-          </Panel>
-          {node.data.shape === "frame" ? null : (
+          {coloured ? (
             <Panel
-              label="Shape"
-              glyph={<ShapePreview shape={node.data.shape} width={22} height={16} />}
-              {...panel("shape")}
+              label="Color"
+              glyph={
+                <ColorDot
+                  color={e.sharedColor}
+                  mixed={e.shapeNodes.some((n) => n.data.color !== e.sharedColor)}
+                />
+              }
+              {...panel("color")}
             >
-              <ShapeSection e={e} />
+              <NodeColorSection e={e} />
             </Panel>
-          )}
-          {node.data.shape === "image" ? (
+          ) : null}
+          {soleKind === "image" ? (
             <Panel label="Alt text" glyph={<Type {...icon} />} {...panel("text")}>
               <TextSection e={e} update={update} />
             </Panel>
           ) : null}
-          {viewable ? (
+          {viewable && sole ? (
             <IconButton
               label="View image"
               size={32}
@@ -359,71 +436,91 @@ export const EditBar = () => {
               <Maximize2 {...icon} />
             </IconButton>
           ) : null}
-          {node.data.shape === "icon" || takesDecor(node.data.shape) ? (
-            <Panel label="Icon" glyph={<Boxes {...icon} />} {...panel("icon")}>
+          {sole && decor ? partButton(sole, "description", <TextAlignStart {...icon} />) : null}
+          {sole && (decor || soleKind === "frame")
+            ? partButton(sole, "badge", <Tag {...icon} />)
+            : null}
+          {takesIcon ? (
+            <Panel
+              label="Icon"
+              glyph={<Smile {...icon} />}
+              width={260}
+              action={
+                sole && soleKind !== "icon" && sole.data.icon ? (
+                  <button
+                    type="button"
+                    className={`rounded-md px-1.5 py-0.5 text-[11.5px] font-medium ${TEXT_REMOVE}`}
+                    onClick={(ev) => {
+                      update(sole.id, { icon: "" });
+                      // the button goes with the icon: the focus moves on to the search field
+                      ev.currentTarget
+                        .closest('[role="dialog"]')
+                        ?.querySelector<HTMLInputElement>('input[type="search"]')
+                        ?.focus();
+                    }}
+                  >
+                    Remove
+                  </button>
+                ) : null
+              }
+              {...panel("icon")}
+            >
               <IconSection e={e} update={update} />
             </Panel>
           ) : null}
-          {e.soleClass ? (
-            <Panel label="Class" glyph={<Braces {...icon} />} {...panel("class")}>
-              <ClassSection e={e} update={update} />
-            </Panel>
+          {soleKind === "class" && sole ? (
+            <>
+              {partButton(
+                sole,
+                "stereotype",
+                <span className="font-mono text-[13px] font-semibold leading-4">«»</span>,
+              )}
+              {partButton(sole, "attributes", <ListPlus {...icon} />)}
+              {partButton(sole, "methods", <SquareFunction {...icon} />)}
+              <Panel label="Class" glyph={<Braces {...icon} />} width={200} {...panel("class")}>
+                <ClassSection e={e} update={update} />
+              </Panel>
+            </>
           ) : null}
-          {e.soleLifeline ? (
-            <Panel label="Activations" glyph={<ChartGantt {...icon} />} wide {...panel("lifeline")}>
-              <LifelineSection e={e} />
-            </Panel>
+          {soleKind === "entity" && sole
+            ? partButton(sole, "columns", <ListPlus {...icon} />)
+            : null}
+          {soleKind === "lifeline" && sole ? (
+            <>
+              <IconButton
+                label={
+                  e.canAddActivation
+                    ? "Add activation"
+                    : "Add activation — no room left on this lifeline"
+                }
+                size={32}
+                tooltip="above"
+                disabled={!e.canAddActivation}
+                onClick={() => {
+                  closeSection();
+                  e.addActivation(sole.id);
+                }}
+              >
+                <SquarePlus {...icon} />
+              </IconButton>
+              <Panel
+                label="Activations"
+                glyph={<ChartGantt {...icon} />}
+                wide
+                {...panel("lifeline")}
+              >
+                <LifelineSection e={e} />
+              </Panel>
+            </>
           ) : null}
-          {e.soleFragment ? (
+          {soleKind === "fragment" ? (
             <Panel label="Fragment" glyph={<Frame {...icon} />} {...panel("fragment")}>
               <FrameSection e={e} update={update} />
             </Panel>
           ) : null}
-          {e.selectedLifelines.length >= 2 ? (
-            <Panel
-              label="Align"
-              glyph={<AlignHorizontalDistributeCenter {...icon} />}
-              {...panel("align")}
-            >
-              <AlignSection e={e} />
-            </Panel>
-          ) : null}
-          <IconButton
-            label="Bring to front"
-            size={32}
-            tooltip="above"
-            onClick={() => e.setNodeZ("front")}
-          >
-            <BringToFront {...icon} />
-          </IconButton>
-          <IconButton
-            label="Send to back"
-            size={32}
-            tooltip="above"
-            onClick={() => e.setNodeZ("back")}
-          >
-            <SendToBack {...icon} />
-          </IconButton>
-          {groupable ? (
-            <IconButton
-              label="Group"
-              size={32}
-              tooltip="above"
-              onClick={() => useDiagramStore.getState().groupSelection()}
-            >
-              <Group {...icon} />
-            </IconButton>
-          ) : null}
-          {ungroupable ? (
-            <IconButton
-              label="Ungroup"
-              size={32}
-              tooltip="above"
-              onClick={() => useDiagramStore.getState().ungroupSelection()}
-            >
-              <Ungroup {...icon} />
-            </IconButton>
-          ) : null}
+          <Panel label="Arrange" glyph={<Layers {...icon} />} width={260} {...panel("arrange")}>
+            <ArrangeSection e={e} groupable={groupable} ungroupable={ungroupable} />
+          </Panel>
         </>
       ) : null}
       {node && edge ? <Divider /> : null}

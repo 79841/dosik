@@ -32,7 +32,7 @@ import {
   type SnapTarget,
 } from "./edgeUtils";
 import { alignTops, distributeEvenly } from "./lifelineAlign";
-import { BACKDROP_STYLE, DEFAULT_NODE_SIZE, isBackdrop } from "./palette";
+import { DEFAULT_NODE_SIZE } from "./palette";
 import { createApplyOps, resnapAllMessages } from "./store/agentOps";
 import { carryBends, dragRiders, withFrameRiders } from "./store/frames";
 import { canGroup, groupNodes, liveGroups, ungroupNodes, withGroupSelection } from "./store/groups";
@@ -323,6 +323,15 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     set((state) => ({
       nodes: state.nodes.map((n) =>
         n.selected === picked.has(n.id) ? n : { ...n, selected: picked.has(n.id) },
+      ),
+      edges: state.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
+    }));
+  },
+
+  selectOnly: (nodeId) => {
+    set((state) => ({
+      nodes: state.nodes.map((n) =>
+        n.selected === (n.id === nodeId) ? n : { ...n, selected: n.id === nodeId },
       ),
       edges: state.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
     }));
@@ -1171,16 +1180,6 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     // and can strand slide waypoints on orthogonal box↔lifeline edges (#69)
     const moved = new Set(targets.map((n) => n.id));
     set((state) => ({ edges: pruneSpentWaypoints(state.edges, state.nodes, moved) }));
-  },
-
-  setNodeStyleForShape: (nodeId, shape) => {
-    set((state) => ({
-      nodes: state.nodes.map((n) => {
-        if (n.id !== nodeId) return n;
-        const { style: _stale, ...keep } = n;
-        return isBackdrop(shape) ? { ...keep, style: BACKDROP_STYLE } : keep;
-      }),
-    }));
   },
 
   setNodesColor: (nodeIds, color) => {

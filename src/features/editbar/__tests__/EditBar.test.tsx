@@ -146,11 +146,13 @@ describe("edit bar — Activations", () => {
     });
   });
 
-  it("Add adds a bar and ✕ removes it", async () => {
+  it("the bar's Add activation adds a bar and ✕ removes it — no Add row in the popover (#281)", async () => {
     const user = userEvent.setup();
     renderBar("Activations");
-    await user.click(screen.getByText("+ Add activation"));
+    expect(screen.queryByText("+ Add activation")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add activation" }));
     expect(useDiagramStore.getState().nodes[0]?.data.activations).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Activations" }));
     await user.click(screen.getByLabelText("Remove activation 1"));
     const bars = useDiagramStore.getState().nodes[0]?.data.activations;
     expect(bars).toHaveLength(1);
@@ -178,18 +180,18 @@ describe("edit bar — Activations", () => {
     expect(useDiagramStore.getState().nodes[0]?.data.activations?.[0]?.y0).toBe(100);
   });
 
-  it("disables Add when there's no room", async () => {
+  it("disables the bar's Add activation when there's no room, and says why (#281)", async () => {
     const user = userEvent.setup();
-    renderBar("Activations");
-    const add = screen.getByText("+ Add activation");
-    expect(add).toBeEnabled();
+    renderBar();
+    expect(screen.getByRole("button", { name: "Add activation" })).toBeEnabled();
     // Fill a 360-tall lifeline to the end
     for (let i = 0; i < 8; i += 1) {
-      if ((add as HTMLButtonElement).disabled) break;
+      const add = screen.queryByRole("button", { name: "Add activation" });
+      if (!add) break;
       await user.click(add);
     }
-    expect(add).toBeDisabled();
-    expect(add).toHaveAttribute("title", "No room left on this lifeline");
+    const full = screen.getByRole("button", { name: /no room left on this lifeline/ });
+    expect(full).toBeDisabled();
   });
 
   it("has no section for non-lifeline shapes", () => {
@@ -263,7 +265,7 @@ describe("edit bar — Destroy marker", () => {
   });
 });
 
-describe("edit bar — alignment helpers", () => {
+describe("edit bar — alignment helpers, in Arrange (#281)", () => {
   const selectLifelines = (n: number) => {
     useDiagramStore
       .getState()
@@ -283,15 +285,16 @@ describe("edit bar — alignment helpers", () => {
     useDiagramStore.setState((s) => ({ nodes: s.nodes.map((x) => ({ ...x, selected: true })) }));
   };
 
-  it("has no alignment section for a single selection", () => {
+  it("has no alignment for a single lifeline — and no Align button of its own", () => {
     selectLifelines(1);
-    render(<EditBar />);
+    renderBar("Arrange");
     expect(screen.queryByRole("button", { name: "Align" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Align tops")).not.toBeInTheDocument();
   });
 
   it("with two: only Align tops, Distribute disabled", () => {
     selectLifelines(2);
-    renderBar("Align");
+    renderBar("Arrange");
     expect(screen.getByText("Align tops")).toBeEnabled();
     expect(screen.getByText("Distribute")).toBeDisabled();
   });
@@ -299,7 +302,7 @@ describe("edit bar — alignment helpers", () => {
   it("with three: Distribute is enabled and spaces them evenly", async () => {
     const user = userEvent.setup();
     selectLifelines(3);
-    renderBar("Align");
+    renderBar("Arrange");
     await user.click(screen.getByText("Distribute"));
     const xs = useDiagramStore.getState().nodes.map((n) => n.position.x);
     expect(xs[2]! - xs[1]!).toBe(xs[1]! - xs[0]!);
@@ -308,7 +311,7 @@ describe("edit bar — alignment helpers", () => {
   it("Align tops aligns header y", async () => {
     const user = userEvent.setup();
     selectLifelines(3);
-    renderBar("Align");
+    renderBar("Arrange");
     await user.click(screen.getByText("Align tops"));
     const ys = useDiagramStore.getState().nodes.map((n) => n.position.y);
     expect(new Set(ys).size).toBe(1);
@@ -361,38 +364,22 @@ describe("edit bar — Fragment / Order", () => {
     expect(useDiagramStore.getState().nodes[0]?.data.branches).toBe(4);
   });
 
-  it("Bring to front / Send to back change z", async () => {
+  it("Bring to front / Send to back, in Arrange, change z — and Arrange stays open", async () => {
     const user = userEvent.setup();
-    render(<EditBar />);
+    renderBar("Arrange");
     const zOf = (id: string) => useDiagramStore.getState().nodes.find((n) => n.id === id)?.zIndex;
     await user.click(screen.getByRole("button", { name: "Bring to front" }));
     expect(zOf("f")).toBeGreaterThan(zOf("b") ?? 0);
     await user.click(screen.getByRole("button", { name: "Send to back" }));
     expect(zOf("f")).toBeLessThan(zOf("b") ?? 0);
-  });
-
-  it("disables the Fragment option for nodes with edges and explains why", () => {
-    useDiagramStore
-      .getState()
-      .loadDoc({ version: 1, title: "Untitled Diagram", nodes: [], edges: [] }, null);
-    useDiagramStore.getState().applyOps([
-      { op: "add_node", node: { id: "a", label: "A", x: 0, y: 0 } },
-      { op: "add_node", node: { id: "b", label: "B", x: 300, y: 0 } },
-      { op: "add_edge", edge: { id: "e", source: "a", target: "b" } },
-    ]);
-    useDiagramStore.setState((s) => ({
-      nodes: s.nodes.map((n) => ({ ...n, selected: n.id === "a" })),
-    }));
-    renderBar("Shape");
-    expect(screen.getByRole("option", { name: "Fragment frame" })).toBeDisabled();
-    expect(screen.getByText(/take no connections/)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Arrange" })).toBeInTheDocument();
   });
 
   it("has no Fragment section for a lifeline selection", () => {
     selectLifeline();
     render(<EditBar />);
     expect(screen.queryByRole("button", { name: "Fragment" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bring to front" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Arrange" })).toBeInTheDocument();
   });
 });
 
@@ -404,155 +391,6 @@ describe("MARKER_OPTIONS", () => {
     const all = Object.keys(MARKER_REF_X) as MarkerShape[];
 
     expect([...all].filter((shape) => !covered.has(shape))).toEqual([]);
-  });
-});
-
-describe("class stereotype editing — concurrent edits with an agent", () => {
-  const seedClass = () => {
-    useDiagramStore.getState().loadDoc({ version: 1, title: "T", nodes: [], edges: [] }, null);
-    useDiagramStore
-      .getState()
-      .applyOps([{ op: "add_node", node: { id: "c", label: "C", shape: "class", x: 0, y: 0 } }]);
-    useDiagramStore
-      .getState()
-      .applyOps([{ op: "update_node", id: "c", set: { stereotype: "old" } }]);
-    act(() => {
-      useDiagramStore.setState((st) => ({
-        nodes: st.nodes.map((n) => ({ ...n, selected: n.id === "c" })),
-      }));
-    });
-  };
-  const agentEdits = (value: string) => {
-    act(() => {
-      useDiagramStore
-        .getState()
-        .applyOps([{ op: "update_node", id: "c", set: { stereotype: value } }]);
-    });
-  };
-  const box = () => screen.getByLabelText("Stereotype") as HTMLInputElement;
-
-  beforeEach(seedClass);
-
-  it("takes focus with a single click", async () => {
-    renderBar("Class");
-    await userEvent.click(box());
-    expect(document.activeElement).toBe(box());
-  });
-
-  it("keeps the typed input when the agent changes the same field mid-typing", async () => {
-    renderBar("Class");
-    await userEvent.click(box());
-    await userEvent.type(box(), "X");
-    agentEdits("fromAgent");
-
-    expect(box().value).toBe("oldX");
-    expect(document.activeElement).toBe(box());
-  });
-
-  it("shows agent changes again after focus leaves", async () => {
-    renderBar("Class");
-    await userEvent.click(box());
-    await userEvent.tab();
-    agentEdits("fromAgent");
-
-    expect(box().value).toBe("fromAgent");
-  });
-
-  it("commits nothing when leaving without edits — agent changes made meanwhile aren't overwritten", async () => {
-    renderBar("Class");
-    await userEvent.click(box());
-    agentEdits("fromAgent");
-    await userEvent.tab();
-
-    expect(useDiagramStore.getState().nodes[0]?.data.stereotype).toBe("fromAgent");
-    expect(box().value).toBe("fromAgent");
-  });
-
-  it("lets the user's input win when leaving after edits", async () => {
-    renderBar("Class");
-    await userEvent.click(box());
-    await userEvent.type(box(), "!");
-    await userEvent.tab();
-
-    expect(useDiagramStore.getState().nodes[0]?.data.stereotype).toBe("old!");
-  });
-});
-
-describe("when the selection changes while focus stays", () => {
-  const seedTwo = () => {
-    useDiagramStore.getState().loadDoc({ version: 1, title: "T", nodes: [], edges: [] }, null);
-    useDiagramStore.getState().applyOps([
-      { op: "add_node", node: { id: "a", label: "A", shape: "class", x: 0, y: 0 } },
-      { op: "add_node", node: { id: "b", label: "B", shape: "class", x: 300, y: 0 } },
-      { op: "update_node", id: "a", set: { stereotype: "fromA" } },
-      { op: "update_node", id: "b", set: { stereotype: "fromB" } },
-    ]);
-  };
-  const select = (id: string) =>
-    act(() => {
-      useDiagramStore.setState((st) => ({
-        nodes: st.nodes.map((n) => ({ ...n, selected: n.id === id })),
-      }));
-    });
-  const box = () => screen.getByLabelText("Stereotype") as HTMLInputElement;
-
-  beforeEach(seedTwo);
-
-  it("swaps in the new node's values — no uncommitted input from the previous node remains", async () => {
-    select("a");
-    renderBar("Class");
-    await userEvent.click(box());
-    await userEvent.type(box(), "XYZ");
-
-    select("b");
-
-    expect(box().value).toBe("fromB");
-  });
-
-  it("a later blur doesn't commit the previous node's input to the new node", async () => {
-    select("a");
-    renderBar("Class");
-    await userEvent.click(box());
-    await userEvent.type(box(), "XYZ");
-    select("b");
-    await userEvent.tab();
-
-    const nodes = useDiagramStore.getState().nodes;
-    expect(nodes.find((n) => n.id === "b")?.data.stereotype).toBe("fromB");
-    expect(nodes.find((n) => n.id === "a")?.data.stereotype).toBe("fromA");
-  });
-});
-
-describe("Shape display", () => {
-  const selectShape = (shape: "sticky" | "rect") => {
-    useDiagramStore.getState().loadDoc({ version: 1, title: "T", nodes: [], edges: [] }, null);
-    useDiagramStore
-      .getState()
-      .applyOps([{ op: "add_node", node: { id: "n", label: "N", shape, x: 0, y: 0 } }]);
-    act(() => {
-      useDiagramStore.setState((st) => ({
-        nodes: st.nodes.map((x) => ({ ...x, selected: true })),
-      }));
-    });
-  };
-
-  it("the Shape button shows the selected shape's picture", () => {
-    selectShape("sticky");
-    render(<EditBar />);
-
-    // A sticky is drawn as two paths with a cut corner, not a rect
-    const thumb = screen.getByRole("button", { name: "Shape" }).querySelector("svg");
-    expect(thumb).not.toBeNull();
-    expect(thumb?.querySelectorAll("path")).toHaveLength(2);
-  });
-
-  it("changes the picture when the shape changes", () => {
-    selectShape("rect");
-    render(<EditBar />);
-
-    const thumb = screen.getByRole("button", { name: "Shape" }).querySelector("svg");
-    expect(thumb?.querySelector("rect")).not.toBeNull();
-    expect(thumb?.querySelectorAll("path")).toHaveLength(0);
   });
 });
 
@@ -624,37 +462,6 @@ describe("icon node section (#9)", () => {
   });
 });
 
-describe("Shape ↔ Icon transition (#9)", () => {
-  const selectRect = () => {
-    useDiagramStore
-      .getState()
-      .loadDoc({ version: 1, title: "Untitled Diagram", nodes: [], edges: [] }, null);
-    useDiagramStore
-      .getState()
-      .applyOps([{ op: "add_node", node: { id: "r", label: "R", x: 0, y: 0 } }]);
-    useDiagramStore.setState((s) => ({ nodes: s.nodes.map((n) => ({ ...n, selected: true })) }));
-  };
-
-  it("picking Icon in the Shape select gives the default glyph and icon size, and going back to a box makes the glyph the box's icon (#160)", async () => {
-    const user = userEvent.setup();
-    selectRect();
-    renderBar("Shape");
-    const shapeSelect = screen
-      .getAllByRole("combobox")
-      .find((el) => (el as HTMLSelectElement).value === "rect")!;
-    await user.selectOptions(shapeSelect, "icon");
-    let node = useDiagramStore.getState().nodes[0]!;
-    expect(node.data).toMatchObject({ shape: "icon", icon: "server" });
-    expect([node.width, node.height]).toEqual([96, 96]);
-    await user.selectOptions(shapeSelect, "rect");
-    node = useDiagramStore.getState().nodes[0]!;
-    expect(node.data.shape).toBe("rect");
-    expect(node.data.icon).toBe("server");
-    // and the document keeps it — a box's icon is part of the file now
-    expect(useDiagramStore.getState().toDoc().nodes[0]!.data.icon).toBe("server");
-  });
-});
-
 describe("editing box decorations (#160)", () => {
   const selectBox = () => {
     useDiagramStore.getState().loadDoc({ version: 1, title: "T", nodes: [], edges: [] }, null);
@@ -665,15 +472,15 @@ describe("editing box decorations (#160)", () => {
   };
   const data = () => useDiagramStore.getState().nodes[0]!.data;
 
-  it("adds an icon to a box and removes it with None", async () => {
+  it("adds an icon to a box and takes it off with Remove in the title (#281)", async () => {
     const user = userEvent.setup();
     selectBox();
     renderBar("Icon");
     const grid = within(screen.getByRole("group", { name: "Icons" }));
-    expect(grid.getByRole("button", { name: "None" })).toHaveAttribute("aria-pressed", "true");
+    expect(grid.queryByRole("button", { name: "None" })).toBeNull();
     await user.click(grid.getByRole("button", { name: "Database" }));
     expect(data().icon).toBe("database");
-    await user.click(grid.getByRole("button", { name: "None" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(data().icon).toBeUndefined();
   });
 
@@ -705,6 +512,7 @@ describe("editing box decorations (#160)", () => {
       const view = renderBar();
       expect(screen.queryByRole("button", { name: "Text" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Fields" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Members" })).toBeNull();
       view.unmount();
     }
@@ -732,20 +540,6 @@ describe("when a frame is selected (#170 D8)", () => {
     expect(screen.getByRole("button", { name: "Color" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Text" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Shape" })).not.toBeInTheDocument();
-  });
-
-  it("changing shape alongside a box leaves the frame alone, and Frame isn't in the list", () => {
-    pick(["a", "f"]);
-    // the first picked shape decides the buttons; put the box first
-    useDiagramStore.setState((s) => ({ nodes: [...s.nodes].reverse() }));
-    renderBar("Shape");
-    const select = screen.getByRole("combobox", { name: "Shape" }) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).not.toContain("frame");
-    fireEvent.change(select, { target: { value: "ellipse" } });
-    const shapes = Object.fromEntries(
-      useDiagramStore.getState().nodes.map((n) => [n.id, n.data.shape]),
-    );
-    expect(shapes).toEqual({ a: "ellipse", f: "frame" });
   });
 });
 
@@ -802,5 +596,30 @@ describe("edit bar — View image (#279)", () => {
     select(["box"]);
     renderBar();
     expect(screen.queryByRole("button", { name: "View image" })).toBeNull();
+  });
+});
+
+describe("the Class popover keeps Abstract only (#281)", () => {
+  beforeEach(() => {
+    useDiagramStore.getState().loadDoc({ version: 1, title: "T", nodes: [], edges: [] }, null);
+    useDiagramStore
+      .getState()
+      .applyOps([
+        { op: "add_node", node: { id: "c", label: "Order", shape: "class", x: 0, y: 0 } },
+      ]);
+    useDiagramStore.setState((s) => ({ nodes: s.nodes.map((n) => ({ ...n, selected: true })) }));
+  });
+
+  it("has no stereotype field — the stereotype is typed on the card from the Stereotype button", () => {
+    renderBar("Class");
+    const dialog = screen.getByRole("dialog", { name: "Class" });
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(within(dialog).getByRole("checkbox", { name: "Abstract" })).toBeInTheDocument();
+  });
+
+  it("ticking Abstract makes the class abstract", () => {
+    renderBar("Class");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Abstract" }));
+    expect(useDiagramStore.getState().nodes[0]?.data.isAbstract).toBe(true);
   });
 });

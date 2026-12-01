@@ -80,6 +80,11 @@ interface CanvasUiState {
   snapFor: string | null;
   /** the image node shown large over the window (`ImageView`) */
   imageView: string | null;
+  /**
+   * A popover the edit bar is asked to open — a double-click on a box's icon
+   * asks for the icon picker (#281). The bar opens it and clears this.
+   */
+  editBarRequest: "icon" | null;
 
   setArrowMode: (on: boolean) => void;
   /** `forAnchor`: the dragged anchor, when an existing line's end is what lands */
@@ -92,6 +97,7 @@ interface CanvasUiState {
   setNodeTextEdit: (edit: NodeTextEdit | null) => void;
   setCopiedEdgeStyle: (style: Record<string, unknown> | null) => void;
   setImageView: (nodeId: string | null) => void;
+  setEditBarRequest: (section: "icon" | null) => void;
 }
 
 /**
@@ -127,6 +133,7 @@ export const useCanvasUiStore = create<CanvasUiState>((set) => ({
   snapTarget: null,
   snapFor: null,
   imageView: null,
+  editBarRequest: null,
 
   setArrowMode: (arrowMode) => set({ arrowMode }),
   setSnapTarget: (snapTarget, forAnchor) =>
@@ -149,6 +156,7 @@ export const useCanvasUiStore = create<CanvasUiState>((set) => ({
   setNodeTextEdit: (nodeTextEdit) => set({ nodeTextEdit }),
   setCopiedEdgeStyle: (copiedEdgeStyle) => set({ copiedEdgeStyle }),
   setImageView: (imageView) => set({ imageView }),
+  setEditBarRequest: (editBarRequest) => set({ editBarRequest }),
 }));
 
 // An entity deleted while ui state points at it (bridge ops, undo, file load)
