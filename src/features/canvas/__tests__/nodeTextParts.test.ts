@@ -10,6 +10,8 @@ import { ENTITY_HEADER_H, ENTITY_ROW_H, ENTITY_ROWS_PAD } from "../../../shared/
 import type { ShapeNodeData } from "../../../shared/lib/types";
 import {
   addableTextParts,
+  barTextEdit,
+  barTextLabel,
   cardRowBands,
   editorStartText,
   lineRange,
@@ -18,6 +20,7 @@ import {
   pickTextPart,
   textPartChanged,
   textPartPatch,
+  TEXT_NOUN,
   textPartValue,
 } from "../nodeTextParts";
 
@@ -315,5 +318,38 @@ describe("cardRowBands — where a double-click on a class or entity row lands",
 
   it("other shapes have no rows", () => {
     expect(cardRowBands(data())).toEqual([]);
+  });
+});
+
+describe("the edit bar's text buttons", () => {
+  it("open a missing description or badge as a new one — Add — and a shown one for editing — Edit", () => {
+    expect(barTextEdit(data(), "description")).toEqual({ part: "description", adding: true });
+    expect(barTextLabel(data(), "description")).toBe("Add description");
+    const shown = data({ description: "Charges cards", badge: "beta" });
+    expect(barTextEdit(shown, "description")).toEqual({ part: "description", adding: false });
+    expect(barTextLabel(shown, "description")).toBe("Edit description");
+    expect(barTextLabel(shown, "badge")).toBe("Edit badge");
+    expect(barTextLabel(data(), "badge")).toBe("Add badge");
+  });
+
+  it("a class's stereotype is a part too: Add before it exists, Edit after", () => {
+    const cls = data({ shape: "class", label: "Order" });
+    expect(barTextEdit(cls, "stereotype")).toEqual({ part: "stereotype", adding: true });
+    expect(barTextLabel(cls, "stereotype")).toBe("Add stereotype");
+    expect(barTextLabel({ ...cls, stereotype: "entity" }, "stereotype")).toBe("Edit stereotype");
+  });
+
+  it("a compartment always takes another row — Add, never Edit", () => {
+    const cls = data({ shape: "class", attributes: ["+ id: UUID"], methods: ["+ pay(): void"] });
+    expect(barTextEdit(cls, "attributes")).toEqual({ part: "attributes", adding: true });
+    expect(barTextLabel(cls, "attributes")).toBe("Add attribute");
+    expect(barTextLabel(cls, "methods")).toBe("Add method");
+    const entity = data({ shape: "entity", columns: ["id uuid PK"] });
+    expect(barTextLabel(entity, "columns")).toBe("Add field");
+  });
+
+  it("calls an entity's rows fields, like the bar", () => {
+    expect(TEXT_NOUN.columns).toBe("field");
+    expect(TEXT_NOUN.attributes).toBe("attribute");
   });
 });

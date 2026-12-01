@@ -43,7 +43,8 @@ describe("bottom edit bar (#159)", () => {
     select(["a"]);
     view.rerender(<EditBar />);
     expect(button("Color")).not.toBeNull();
-    expect(button("Shape")).not.toBeNull();
+    expect(button("Arrange")).not.toBeNull();
+    expect(button("Shape")).toBeNull();
     expect(button("Line")).toBeNull();
 
     select([], ["e"]);
@@ -73,10 +74,10 @@ describe("bottom edit bar (#159)", () => {
     render(<EditBar />);
     open("Color");
     expect(screen.getByRole("dialog", { name: "Color" })).toBeInTheDocument();
-    open("Shape");
+    open("Arrange");
     expect(screen.queryByRole("dialog", { name: "Color" })).toBeNull();
-    expect(screen.getByRole("dialog", { name: "Shape" })).toBeInTheDocument();
-    open("Shape");
+    expect(screen.getByRole("dialog", { name: "Arrange" })).toBeInTheDocument();
+    open("Arrange");
     expect(screen.queryByRole("dialog")).toBeNull();
     open("Color");
     fireEvent.keyDown(window, { key: "Escape" });
@@ -240,36 +241,28 @@ describe("bottom edit bar (#159)", () => {
     expect(lift()).toBe("");
   });
 
-  it("keeps what was typed when closing by an outside click or Escape mid-edit (#159)", () => {
+  it("keeps a typed number when closing by an outside click mid-edit (#159)", () => {
     act(() => {
       useDiagramStore.getState().loadDoc(makeDoc([], []), null);
-      useDiagramStore
-        .getState()
-        .applyOps([{ op: "add_node", node: { id: "c", label: "C", shape: "class", x: 0, y: 0 } }]);
+      useDiagramStore.getState().applyOps([
+        { op: "add_node", node: { id: "l", label: "L", shape: "lifeline", x: 0, y: 0 } },
+        { op: "add_activation", lifeline: "l", y0: 100, y1: 180 },
+      ]);
     });
-    select(["c"]);
+    select(["l"]);
     render(
       <>
         <EditBar />
         <div data-testid="canvas" />
       </>,
     );
-    const stereotype = () => useDiagramStore.getState().nodes[0]?.data.stereotype;
-    open("Class");
-    let box = screen.getByRole("textbox", { name: "Stereotype" });
-    act(() => box.focus());
-    fireEvent.change(box, { target: { value: "entity" } });
+    open("Activations");
+    const end = screen.getByRole("spinbutton", { name: "Activation 1 end" });
+    act(() => end.focus());
+    fireEvent.change(end, { target: { value: "150" } });
     fireEvent.pointerDown(screen.getByTestId("canvas"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(stereotype()).toBe("entity");
-
-    open("Class");
-    box = screen.getByRole("textbox", { name: "Stereotype" });
-    act(() => box.focus());
-    fireEvent.change(box, { target: { value: "aggregate" } });
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(stereotype()).toBe("aggregate");
+    expect(useDiagramStore.getState().nodes[0]?.data.activations?.[0]?.y1).toBe(150);
   });
 
   it("Escape in a number field cancels only the input and the popover stays", () => {
@@ -291,71 +284,29 @@ describe("bottom edit bar (#159)", () => {
     expect(useDiagramStore.getState().nodes[0]?.data.activations?.[0]?.y0).toBe(100);
   });
 
-  it("keeps the typed input even when the agent clears the selection and the bar disappears (#159)", () => {
-    act(() => {
-      useDiagramStore.getState().loadDoc(makeDoc([], []), null);
-      useDiagramStore
-        .getState()
-        .applyOps([{ op: "add_node", node: { id: "c", label: "C", shape: "class", x: 0, y: 0 } }]);
-    });
-    select(["c"]);
-    const view = render(<EditBar />);
-    open("Class");
-    const box = screen.getByRole("textbox", { name: "Stereotype" });
-    act(() => box.focus());
-    fireEvent.change(box, { target: { value: "  entity  " } });
-    // the field unmounts in the same render that takes the selection away
-    select([]);
-    view.rerender(<EditBar />);
-    expect(screen.queryByRole("toolbar")).toBeNull();
-    // written, and cleaned like any other edit (the spaces go)
-    expect(useDiagramStore.getState().nodes[0]?.data.stereotype).toBe("entity");
-  });
-
-  it("drops the stereotype when the section vanished because the shape changed — it has nowhere to go and isn't left raw on the box", () => {
-    act(() => {
-      useDiagramStore.getState().loadDoc(makeDoc([], []), null);
-      useDiagramStore
-        .getState()
-        .applyOps([{ op: "add_node", node: { id: "c", label: "C", shape: "class", x: 0, y: 0 } }]);
-    });
-    select(["c"]);
-    const view = render(<EditBar />);
-    open("Class");
-    const box = screen.getByRole("textbox", { name: "Stereotype" });
-    act(() => box.focus());
-    fireEvent.change(box, { target: { value: "entity" } });
-    act(() => {
-      useDiagramStore.setState((s) => ({
-        nodes: s.nodes.map((n) => ({ ...n, data: { ...n.data, shape: "rect" as const } })),
-      }));
-    });
-    view.rerender(<EditBar />);
-    expect(useDiagramStore.getState().nodes[0]?.data.stereotype).toBeUndefined();
-  });
-
   it("input committed by an outside click comes back with one undo — not written twice", () => {
     act(() => {
       useDiagramStore.getState().loadDoc(makeDoc([], []), null);
-      useDiagramStore
-        .getState()
-        .applyOps([{ op: "add_node", node: { id: "c", label: "C", shape: "class", x: 0, y: 0 } }]);
+      useDiagramStore.getState().applyOps([
+        { op: "add_node", node: { id: "l", label: "L", shape: "lifeline", x: 0, y: 0 } },
+        { op: "add_activation", lifeline: "l", y0: 100, y1: 180 },
+      ]);
     });
-    select(["c"]);
+    select(["l"]);
     render(
       <>
         <EditBar />
         <div data-testid="canvas" />
       </>,
     );
-    open("Class");
-    const box = screen.getByRole("textbox", { name: "Stereotype" });
-    act(() => box.focus());
-    fireEvent.change(box, { target: { value: "entity" } });
+    open("Activations");
+    const end = screen.getByRole("spinbutton", { name: "Activation 1 end" });
+    act(() => end.focus());
+    fireEvent.change(end, { target: { value: "150" } });
     fireEvent.pointerDown(screen.getByTestId("canvas"));
-    expect(useDiagramStore.getState().nodes[0]?.data.stereotype).toBe("entity");
+    expect(useDiagramStore.getState().nodes[0]?.data.activations?.[0]?.y1).toBe(150);
     act(() => useDiagramStore.getState().undo());
-    expect(useDiagramStore.getState().nodes[0]?.data.stereotype).toBeUndefined();
+    expect(useDiagramStore.getState().nodes[0]?.data.activations?.[0]?.y1).toBe(180);
   });
 
   it("closes an open section that no longer applies, and doesn't reopen it by itself when it applies again", () => {

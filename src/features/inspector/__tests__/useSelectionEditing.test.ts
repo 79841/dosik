@@ -33,25 +33,45 @@ describe("useSelectionEditing", () => {
     expect(result.current.firstNode?.id).toBe("a");
   });
 
-  it("does not turn nodes with edges into fragments (they have no handles, so the edges would be lost)", () => {
-    const { result } = renderHook(() => useSelectionEditing());
+  it("soleShape: one shape with no line beside it — nothing else", () => {
+    const { result, rerender } = renderHook(() => useSelectionEditing());
+    expect(result.current.soleShape).toBeUndefined();
     act(() => {
-      result.current.setNodeShape("fragment");
+      useDiagramStore.setState((s) => ({
+        nodes: s.nodes.map((n) => ({ ...n, selected: n.id === "a" })),
+        edges: s.edges.map((e) => ({ ...e, selected: false })),
+      }));
     });
-    // a and b are connected by e1, so they must stay as is
-    const shapes = useDiagramStore.getState().nodes.map((n) => n.data.shape);
-    expect(shapes.slice(0, 2)).toEqual(["rect", "rect"]);
+    rerender();
+    expect(result.current.soleShape?.id).toBe("a");
+    act(() => {
+      useDiagramStore.setState((s) => ({
+        edges: s.edges.map((e) => ({ ...e, selected: e.id === "e1" })),
+      }));
+    });
+    rerender();
+    expect(result.current.soleShape).toBeUndefined();
   });
 
-  it("setNodeColor/setNodeShape apply to every selected node", () => {
+  it("sharedColor: the colour every picked shape has — none when they differ", () => {
+    const { result, rerender } = renderHook(() => useSelectionEditing());
+    expect(result.current.sharedColor).toBe(result.current.shapeNodes[0]?.data.color);
+    act(() => useDiagramStore.getState().updateNodeData("b", { color: "rose" }));
+    rerender();
+    expect(result.current.sharedColor).toBeUndefined();
+    act(() => useDiagramStore.getState().updateNodeData("a", { color: "rose" }));
+    rerender();
+    expect(result.current.sharedColor).toBe("rose");
+  });
+
+  it("setNodeColor applies to every selected node", () => {
     const { result } = renderHook(() => useSelectionEditing());
     act(() => {
       result.current.setNodeColor("rose");
-      result.current.setNodeShape("diamond");
     });
     const nodes = useDiagramStore.getState().nodes;
     expect(nodes.find((n) => n.id === "a")?.data.color).toBe("rose");
-    expect(nodes.find((n) => n.id === "b")?.data.shape).toBe("diamond");
+    expect(nodes.find((n) => n.id === "b")?.data.color).toBe("rose");
     // Unselected nodes stay as is
     expect(nodes.find((n) => n.id === "c")?.data.color).toBe("mono");
   });

@@ -3,7 +3,12 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { makeDoc } from "../../../shared/lib/__tests__/testFixtures";
-import { CLASS_NAME_H, CLASS_ROW_H, CLASS_SECTION_PAD } from "../../../shared/lib/classShape";
+import {
+  CLASS_NAME_H,
+  CLASS_ROW_H,
+  CLASS_SECTION_PAD,
+  CLASS_STEREOTYPE_H,
+} from "../../../shared/lib/classShape";
 import { commitDrafts } from "../../../shared/lib/commitDrafts";
 import { useDiagramStore } from "../../../shared/lib/store";
 import type { AgentOp } from "../../../shared/lib/types";
@@ -266,7 +271,7 @@ describe("a class's and an entity's texts (#281 D5)", () => {
     expect(order).toEqual(["label", "attributes", "methods", "stereotype"]);
   });
 
-  it("an entity's columns open as the lines they are stored as", () => {
+  it("an entity's fields open as the lines they are stored as — an editor named Fields", () => {
     const c = setup(
       [
         {
@@ -284,12 +289,102 @@ describe("a class's and an entity's texts (#281 D5)", () => {
       "e",
     );
     fireEvent.doubleClick(c.querySelector('[data-text-part="columns"][data-text-line="1"]')!);
-    const view = editorViewOf(editor("Columns"))!;
+    const view = editorViewOf(editor("Fields"))!;
     const { from, to } = view.state.selection;
     expect(view.state.doc.textBetween(from, to)).toBe("user_id uuid FK");
-    typeText(editor("Columns"), "id uuid PK\nuser_id uuid FK\ntotal numeric");
-    press(editor("Columns"), "Enter");
+    typeText(editor("Fields"), "id uuid PK\nuser_id uuid FK\ntotal numeric");
+    press(editor("Fields"), "Enter");
     expect(data("e").columns).toEqual(["id uuid PK", "user_id uuid FK", "total numeric"]);
+  });
+});
+
+describe("a stereotype added from the edit bar (#281)", () => {
+  const PLAIN_CLASS: AgentOp[] = [
+    { op: "add_node", node: { id: "c", label: "Order", shape: "class", x: 0, y: 0 } },
+    { op: "update_node", id: "c", set: { attributes: ["+ id: UUID"] } },
+  ];
+  const nameY = (c: HTMLElement) =>
+    Number(
+      [...c.querySelectorAll("svg text")].find((t) => t.textContent === "Order")?.getAttribute("y"),
+    );
+
+  it("the header grows a line before anything is typed — the name moves down under it", () => {
+    const c = setup(PLAIN_CLASS, "c");
+    const before = Number(c.querySelector("svg rect")!.getAttribute("height"));
+    expect(nameY(c)).toBe(CLASS_NAME_H / 2);
+    act(() =>
+      useCanvasUiStore
+        .getState()
+        .setNodeTextEdit({ nodeId: "c", part: "stereotype", adding: true }),
+    );
+    expect(editor("Stereotype")).toBeInTheDocument();
+    expect(Number(c.querySelector("svg rect")!.getAttribute("height"))).toBe(
+      before + CLASS_STEREOTYPE_H,
+    );
+    expect(nameY(c)).toBe(CLASS_STEREOTYPE_H + CLASS_NAME_H / 2);
+  });
+
+  it("typed and kept, it is the class's; Esc instead leaves nothing", () => {
+    setup(PLAIN_CLASS, "c");
+    act(() =>
+      useCanvasUiStore
+        .getState()
+        .setNodeTextEdit({ nodeId: "c", part: "stereotype", adding: true }),
+    );
+    const steps = undoSteps();
+    press(editor("Stereotype"), "Escape");
+    expect(data("c").stereotype).toBeUndefined();
+    expect(undoSteps()).toBe(steps);
+    act(() =>
+      useCanvasUiStore
+        .getState()
+        .setNodeTextEdit({ nodeId: "c", part: "stereotype", adding: true }),
+    );
+    typeText(editor("Stereotype"), "entity");
+    press(editor("Stereotype"), "Enter");
+    expect(data("c").stereotype).toBe("entity");
+  });
+});
+
+describe("a double-click on a box's icon opens the edit bar's icon picker (#281)", () => {
+  it("asks the bar for its Icon popover — the name does not open", () => {
+    const c = setup(
+      [
+        {
+          op: "add_node",
+          node: { id: "i", label: "API", icon: "server", x: 0, y: 0, width: 160, height: 90 },
+        },
+      ],
+      "i",
+    );
+    fireEvent.doubleClick(c.querySelector("[data-icon-part]")!);
+    expect(useCanvasUiStore.getState().editBarRequest).toBe("icon");
+    expect(openPart()).toBeNull();
+  });
+
+  it("picked with other shapes and a line, the shape is left picked alone — the picker is about it", () => {
+    const c = setup(
+      [
+        {
+          op: "add_node",
+          node: { id: "i", label: "API", icon: "server", x: 0, y: 0, width: 160, height: 90 },
+        },
+        { op: "add_node", node: { id: "o", label: "Other", x: 300, y: 0 } },
+        { op: "add_edge", edge: { id: "io", source: "i", target: "o" } },
+      ],
+      "i",
+    );
+    act(() =>
+      useDiagramStore.setState((s) => ({
+        nodes: s.nodes.map((n) => ({ ...n, selected: true })),
+        edges: s.edges.map((e) => ({ ...e, selected: true })),
+      })),
+    );
+    fireEvent.doubleClick(c.querySelector("[data-icon-part]")!);
+    const st = useDiagramStore.getState();
+    expect(st.nodes.filter((n) => n.selected).map((n) => n.id)).toEqual(["i"]);
+    expect(st.edges.some((e) => e.selected)).toBe(false);
+    expect(useCanvasUiStore.getState().editBarRequest).toBe("icon");
   });
 });
 

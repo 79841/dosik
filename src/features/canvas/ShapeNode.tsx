@@ -120,7 +120,7 @@ const quiet = (color: string) =>
 const LIST_PART_LABEL: Record<ListPart, string> = {
   attributes: "Attributes",
   methods: "Methods",
-  columns: "Columns",
+  columns: "Fields",
 };
 
 export const ShapeNode = ({
@@ -427,14 +427,24 @@ export const ShapeNode = ({
       : draft !== null && draft.edit === edit
         ? draft.text
         : editorStartText(data, listPart, edit?.adding === true);
+  // a stereotype being added: the card makes room for its line before anything
+  // is typed, and the name moves down under it (#281) — never drawn, its editor sits there
+  const addingStereotype = editingPart === "stereotype" && !data.stereotype;
   const liveData =
-    listPart && listText !== null ? { ...data, [listPart]: listText.split("\n") } : data;
-  const cardW =
-    listPart === null ? w : isClass ? classNodeWidth(liveData, w) : entityNodeWidth(liveData, w);
-  const cardH =
-    listPart === null
-      ? h
-      : Math.max(h, isClass ? classNodeHeight(liveData) : entityNodeHeight(liveData.columns));
+    listPart && listText !== null
+      ? { ...data, [listPart]: listText.split("\n") }
+      : addingStereotype
+        ? { ...data, stereotype: " " }
+        : data;
+  const reshaped = listPart !== null || addingStereotype;
+  const cardW = !reshaped
+    ? w
+    : isClass
+      ? classNodeWidth(liveData, w)
+      : entityNodeWidth(liveData, w);
+  const cardH = !reshaped
+    ? h
+    : Math.max(h, isClass ? classNodeHeight(liveData) : entityNodeHeight(liveData.columns));
   const listPad = isEntity ? ENTITY_TEXT_PAD : CLASS_TEXT_PAD;
   // the first row, under the compartment's rule and padding — on the card as drawn
   const listTop =
@@ -466,6 +476,13 @@ export const ShapeNode = ({
         // an image carries no visible label to edit (#8): it opens large (#279)
         if (isImage) {
           if (data.src) openImageView(id);
+          return;
+        }
+        // a box's icon opens the edit bar's icon picker, as its Icon button does (#281)
+        if ((e.target as Element).closest("[data-icon-part]")) {
+          // the picker is about one shape: this one alone stays picked
+          useDiagramStore.getState().selectOnly(id);
+          useCanvasUiStore.getState().setEditBarRequest("icon");
           return;
         }
         // the text under the pointer opens — a description, a badge, a row —
@@ -564,7 +581,7 @@ export const ShapeNode = ({
               ink={THEME_INK}
               muted={THEME_INK_MUTED}
               name={data.label}
-              stereotype={data.stereotype}
+              stereotype={liveData.stereotype}
               isAbstract={data.isAbstract}
               attributes={liveData.attributes}
               methods={liveData.methods}
@@ -688,7 +705,7 @@ export const ShapeNode = ({
                 ? // the name's own compartment, under the «stereotype» line if any (#174),
                   // left-aligned on the card's strip (#210 D13)
                   {
-                    top: data.stereotype ? CLASS_STEREOTYPE_H : 0,
+                    top: liveData.stereotype ? CLASS_STEREOTYPE_H : 0,
                     height: CLASS_NAME_H,
                     justifyContent: "flex-start",
                     paddingLeft: CLASS_TEXT_PAD,
@@ -1077,6 +1094,7 @@ const DecoratedLabel = ({
           width={DECOR.iconSize}
           height={DECOR.iconSize}
           aria-hidden="true"
+          data-icon-part
           className="mb-1 h-6 w-6 shrink-0"
         >
           <IconGlyph
@@ -1096,6 +1114,7 @@ const DecoratedLabel = ({
             width={DECOR.iconSizeInline}
             height={DECOR.iconSizeInline}
             aria-hidden="true"
+            data-icon-part
             className="h-[18px] w-[18px] shrink-0"
           >
             <IconGlyph

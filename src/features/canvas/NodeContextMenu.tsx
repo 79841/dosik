@@ -17,6 +17,7 @@ import {
   isListPart,
   type NodeTextPart,
   nodeTextParts,
+  TEXT_NOUN,
   textPartPatch,
   textPartValue,
 } from "./nodeTextParts";
@@ -24,17 +25,6 @@ import { openImageView, soleImage } from "./openImageView";
 
 /** the ids the edit items act on — the same pick the edit bar makes */
 const pickedIds = () => pickedShapes(useDiagramStore.getState().nodes).map((n) => n.id);
-
-/** what a text is called in the menu — one row of a compartment is one attribute */
-const TEXT_NOUN: Record<NodeTextPart, string> = {
-  label: "name",
-  description: "description",
-  badge: "badge",
-  stereotype: "stereotype",
-  attributes: "attribute",
-  methods: "method",
-  columns: "column",
-};
 
 /**
  * The menu of one text in a shape — its description, badge, stereotype or a

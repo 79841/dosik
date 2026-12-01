@@ -182,20 +182,20 @@ describe("⌘S saves the text being typed and editing continues (#219)", () => {
     expect(field).toHaveFocus();
   });
 
-  it("edit bar text field (Stereotype): saved and focus stays — leaving afterwards does not write twice", async () => {
-    openWith([makeNode({ id: "n1", label: "Order", shape: "class" })]);
+  it("edit bar text field (an image's Alt text): saved and focus stays — leaving afterwards does not write twice", async () => {
+    openWith([makeNode({ id: "n1", label: "", shape: "image" })]);
     act(() =>
       useDiagramStore.setState((s) => ({ nodes: s.nodes.map((n) => ({ ...n, selected: true })) })),
     );
     render(<EditBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Class" }));
-    const field = screen.getByRole("textbox", { name: "Stereotype" });
+    fireEvent.click(screen.getByRole("button", { name: "Alt text" }));
+    const field = screen.getByRole("textbox", { name: "Alt text" });
     act(() => field.focus());
-    fireEvent.change(field, { target: { value: "entity" } });
+    fireEvent.change(field, { target: { value: "Checkout screen" } });
 
     await pressSave(field);
 
-    expect(savedDoc()?.nodes[0].data.stereotype).toBe("entity");
+    expect(savedDoc()?.nodes[0].data.label).toBe("Checkout screen");
     expect(field).toHaveFocus();
     const undoSteps = store().past.length;
     fireEvent.blur(field);

@@ -1,5 +1,5 @@
-import { ArrowRight, Ban, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Search, X } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { matchUmlRelation, UML_RELATION_STYLE, UML_RELATIONS } from "../../shared/lib/classShape";
 import { useCommitDrafts } from "../../shared/lib/commitDrafts";
@@ -9,7 +9,7 @@ import {
   effectiveMarkerStart,
 } from "../../shared/lib/edgeUtils";
 import { ERD_RELATION_STYLE, ERD_RELATIONS, matchErdRelation } from "../../shared/lib/entityShape";
-import { ICON_IDS, ICON_LABELS, isIconId } from "../../shared/lib/iconIds";
+import { ICON_LABELS, isIconId, matchIcons } from "../../shared/lib/iconIds";
 import { IconGlyph } from "../../shared/lib/icons";
 import {
   ACCENT_SOFT,
@@ -17,13 +17,13 @@ import {
   DEFAULT_NODE_SIZE,
   FOCUS_FIELD,
   FOCUS_RING,
+  FOCUS_RING_INSET,
   PALETTE_COLORS,
-  SHAPE_KINDS,
-  SHAPE_LABELS,
   swatchStyle,
   TEXT_MUTED,
-  TEXT_MUTED_ON_FILL,
 } from "../../shared/lib/palette";
+import { keyshortcuts, shortcutLabel } from "../../shared/lib/shortcutLabel";
+import { useDiagramStore } from "../../shared/lib/store";
 import { visibleDestroyY } from "../../shared/lib/store/opValidation";
 import type {
   EdgePathStyle,
@@ -32,14 +32,13 @@ import type {
   MarkerShape,
   MarkerSize,
   PaletteColor,
-  ShapeKind,
 } from "../../shared/lib/types";
 import {
   FRAGMENT_KINDS,
   MAX_FRAGMENT_BRANCHES,
   MIN_FRAGMENT_BRANCHES,
 } from "../../shared/lib/types";
-import { PREVIEW_COLOR, ShapePreview } from "../palette/ShapePreview";
+import { PREVIEW_COLOR } from "../palette/ShapePreview";
 import type { SelectionEditing } from "../inspector/useSelectionEditing";
 import { PLAIN_TEXT } from "../../shared/ui/plainText";
 
@@ -109,8 +108,10 @@ export const CommitOnBlurNumber = ({
   );
 };
 
-export const SectionLabel = ({ children }: { children: string }) => (
-  <p className={`mb-1.5 text-[11px] font-semibold uppercase tracking-wide ${TEXT_MUTED}`}>
+export const SectionLabel = ({ children, flush }: { children: string; flush?: boolean }) => (
+  <p
+    className={`${flush ? "" : "mb-1.5 "}text-[11px] font-semibold uppercase tracking-wide ${TEXT_MUTED}`}
+  >
     {children}
   </p>
 );
@@ -190,167 +191,15 @@ export const ColorSwatches = ({
   </div>
 );
 
-/**
- * Members are edited as free text, one per line — every UML tool surveyed makes
- * a one-line signature the primary entry path. Commits on blur so a half-typed
- * line never reaches the store (and never floods undo).
- */
-/**
- * Text that follows the store while the field is idle and stops following while
- * the user is in it. The agent and the user edit the same diagram at once, so an
- * agent edit landing mid-typing must not wipe what is being typed.
- *
- * Deliberately not done by remounting on a value-derived `key`: that dropped the
- * caret, and gating the key on focus was worse still — the key changed at the
- * moment focus arrived, so the remount threw the focus away and left the gate
- * stuck open (an unmounted element never fires blur).
- */
-const useExternalDraft = (
-  stored: string,
-  shownFor: string,
-  /** writes a draft — also used when the field goes away mid-edit */
-  commit: (value: string) => void,
-) => {
-  const [draft, setDraft] = useState(stored);
-  const focused = useRef(false);
-  const atFocus = useRef(stored);
-  const shownForRef = useRef(shownFor);
-  const latest = useRef({ draft, commit });
-  latest.current = { draft, commit };
-
-  // The field can vanish while focused — an agent's edit took its section
-  // away in the same render — and an unmounted field never blurs. Whatever was
-  // typed is written on the way out instead of being dropped (#159).
-  useEffect(
-    () => () => {
-      const { draft: last, commit: write } = latest.current;
-      if (focused.current && last !== atFocus.current) write(last);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    // The field now belongs to a different node — reset even while focused. The
-    // selection can move without this input losing focus (an agent op, or undo),
-    // and the leftover draft would then be committed onto the *new* node.
-    if (shownForRef.current !== shownFor) {
-      shownForRef.current = shownFor;
-      atFocus.current = stored;
-      setDraft(stored);
-      return;
-    }
-    if (!focused.current) setDraft(stored);
-  }, [stored, shownFor]);
-
-  // Save (⌘S) takes what is typed so far, and the field goes on (#219): what was written becomes the text "at focus", so the blur after it
-  // writes only what changed since
-  useCommitDrafts(true, () => {
-    const { draft: typed, commit: write } = latest.current;
-    if (!focused.current || typed === atFocus.current) return;
-    write(typed);
-    atFocus.current = typed;
-  });
-
-  return {
-    draft,
-    setDraft,
-    onFocus: () => {
-      focused.current = true;
-      atFocus.current = draft;
-    },
-    /** Commits only a real edit; an untouched visit re-syncs instead of overwriting. */
-    finish: (value: string): boolean => {
-      focused.current = false;
-      if (value === atFocus.current) {
-        setDraft(stored);
-        return false;
-      }
-      return true;
-    },
-  };
-};
-
-export const StereotypeInput = ({
-  nodeId,
-  value,
-  onCommit,
-}: {
-  nodeId: string;
-  value: string;
-  onCommit: (id: string, patch: Record<string, unknown>) => void;
-}) => {
-  const { draft, setDraft, onFocus, finish } = useExternalDraft(
-    value,
-    `${nodeId}/stereotype`,
-    (next) => onCommit(nodeId, { stereotype: next }),
-  );
-  return (
-    <input
-      {...PLAIN_TEXT}
-      type="text"
-      aria-label="Stereotype"
-      placeholder="Stereotype (e.g. interface)"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onFocus={onFocus}
-      className={`w-full rounded-md bg-frame px-2 py-1.5 text-[12px] text-ink ${FOCUS_FIELD}`}
-      onBlur={(e) => {
-        if (finish(e.target.value)) onCommit(nodeId, { stereotype: e.target.value });
-      }}
-    />
-  );
-};
-
 type E = SelectionEditing;
 type UpdateNodeData = (id: string, patch: Record<string, unknown>) => void;
 
 // ── shapes ───────────────────────────────────────────────────────────────────
 
+/** the shapes' colour — none ringed when they differ; a pick colours them all */
 export const NodeColorSection = ({ e }: { e: E }) => (
-  <ColorSwatches selected={e.firstNode?.data.color} onPick={(c) => c && e.setNodeColor(c)} />
+  <ColorSwatches selected={e.sharedColor} onPick={(c) => c && e.setNodeColor(c)} />
 );
-
-export const ShapeSection = ({ e }: { e: E }) => {
-  const node = e.firstNode;
-  if (!node) return null;
-  return (
-    <div className="flex flex-col gap-1.5">
-      {/* a native <option> can't hold SVG, so the current shape is shown
-          beside the picker — otherwise "Sticky note" is only ever a word */}
-      <div className="flex items-center gap-2">
-        <span className="flex h-7 w-10 shrink-0 items-center justify-center">
-          <ShapePreview shape={node.data.shape} width={28} height={20} />
-        </span>
-        <select
-          aria-label="Shape"
-          className={SELECT}
-          value={node.data.shape}
-          onChange={(ev) => e.setNodeShape(ev.target.value as ShapeKind)}
-        >
-          {/* a frame is an area: never another shape's next shape (#170 D8) */}
-          {SHAPE_KINDS.filter((shape) => shape !== "frame").map((shape) => (
-            <option
-              key={shape}
-              value={shape}
-              // a frame has no handles, so a connected node can't become one —
-              // disable rather than accept the change and drop it silently
-              disabled={
-                (shape === "fragment" && !e.canBecomeFragment) ||
-                // an image comes from a picture (paste, drop, the palette) — not from a box
-                (shape === "image" && node.data.shape !== "image")
-              }
-            >
-              {SHAPE_LABELS[shape]}
-            </option>
-          ))}
-        </select>
-      </div>
-      {!e.canBecomeFragment ? (
-        <p className={HINT}>Fragment frames take no connections — disconnect first</p>
-      ) : null}
-    </div>
-  );
-};
 
 /**
  * An image's alt text — the one text a shape has that is not drawn, so the
@@ -375,93 +224,196 @@ export const TextSection = ({ e, update }: { e: E; update: UpdateNodeData }) => 
   );
 };
 
-/** one cell of the glyph grid — the left rail's Icons group, picked by a click */
-const ICON_CELL = "flex h-8 w-8 items-center justify-center rounded-md transition-colors";
+/** one cell of the glyph grid — a glyph alone; its name on hover (#281) */
+const ICON_CELL = `flex h-8 w-8 items-center justify-center rounded-md transition-colors ${FOCUS_RING_INSET}`;
 const iconCellState = (picked: boolean) =>
   picked ? `${ACCENT_SOFT} ring-1 ring-primary` : "hover:bg-hover";
+/** seven 32px cells to a row, six rows in sight (the rest scrolls) — the picker's grid */
+const ICON_COLUMNS = 7;
+/** the search field's 1px ring while its input has the focus — `FOCUS_FIELD` on the wrapper */
+const FIELD_FOCUS_WITHIN = "focus-within:ring-1 focus-within:ring-focus";
+const ICON_GRID_HEIGHT = 6 * 32 + 5 * 2;
 
 /**
- * The icon of an icon node or a box, picked from the same grid of glyphs as the
- * left rail's Icons group (#210) — every glyph in view at once, where a
- * select list hid them behind their names.
+ * The icon of an icon node or a box (#281): a search field first, then the
+ * left rail's glyphs as icons alone, seven to a row — the one in use marked
+ * (a search marks none). A name shows over its cell on hover or keyboard
+ * focus, drawn outside the scrolling grid so the top row's is not cut.
+ * Nothing found shows an empty state. Esc clears the word first; ↓ goes into
+ * the grid, the arrows move and Enter picks. Remove sits in the popover's
+ * title (`EditBar`), never as a cell.
  */
 export const IconSection = ({ e, update }: { e: E; update: UpdateNodeData }) => {
-  const node = e.firstNode;
+  // offered for one shape only (#281)
+  const node = e.soleShape;
+  const [query, setQuery] = useState("");
+  const [tip, setTip] = useState<{ label: string; x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const grid = useRef<HTMLFieldSetElement>(null);
   if (!node) return null;
   const current = node.data.icon ? String(node.data.icon) : null;
+  const matches = matchIcons(query);
   // the picked cell again is no edit — it must not leave an empty undo step
   const pick = (icon: string) => {
     if (icon !== (current ?? "")) update(node.id, { icon });
   };
+  const showTip = (label: string, cell: HTMLElement) => {
+    const outer = box.current?.getBoundingClientRect();
+    const r = cell.getBoundingClientRect();
+    if (!outer) return;
+    setTip({ label, x: r.left - outer.left + r.width / 2, y: r.top - outer.top - 6 });
+  };
+  /** one cell of the grid — its name shows above it while pointed at or focused */
+  const cell = (
+    key: string,
+    icon: string,
+    label: string,
+    pressed: boolean,
+    onClick?: () => void,
+  ) => (
+    <button
+      key={key}
+      type="button"
+      data-icon-cell
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      onMouseEnter={(ev) => showTip(label, ev.currentTarget)}
+      onMouseLeave={() => setTip(null)}
+      onFocus={(ev) => showTip(label, ev.currentTarget)}
+      onBlur={() => setTip(null)}
+      className={`${ICON_CELL} ${iconCellState(pressed)}`}
+    >
+      <svg width={20} height={20} aria-hidden="true">
+        <IconGlyph icon={icon} size={20} color={PREVIEW_COLOR.stroke} />
+      </svg>
+    </button>
+  );
+  const cellsOf = () => [
+    ...(grid.current?.querySelectorAll<HTMLButtonElement>("[data-icon-cell]") ?? []),
+  ];
+  const onGridKey = (ev: React.KeyboardEvent<HTMLFieldSetElement>) => {
+    const list = cellsOf();
+    const at = list.indexOf(ev.target as HTMLButtonElement);
+    if (at < 0) return;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: ICON_COLUMNS, ArrowUp: -ICON_COLUMNS }[
+      ev.key
+    ];
+    if (step === undefined) return;
+    ev.preventDefault();
+    const next = at + step;
+    if (next < 0) field.current?.focus();
+    else list[Math.min(next, list.length - 1)]?.focus();
+  };
   return (
-    <fieldset aria-label="Icons" className="grid grid-cols-6 gap-0.5">
-      {/* a box may go without; an icon node is its glyph (#160) */}
-      {node.data.shape !== "icon" ? (
-        <button
-          type="button"
-          title="None"
-          aria-label="None"
-          aria-pressed={current === null}
-          onClick={() => pick("")}
-          className={`${ICON_CELL} ${iconCellState(current === null)}`}
+    <div ref={box} className="relative flex flex-col gap-2">
+      <label
+        className={`flex h-8 items-center gap-1.5 rounded-md bg-frame px-2.5 text-[12.5px] ${FIELD_FOCUS_WITHIN}`}
+      >
+        <Search size={14} strokeWidth={2} aria-hidden="true" className={TEXT_MUTED} />
+        <input
+          {...PLAIN_TEXT}
+          ref={field}
+          type="search"
+          aria-label="Search icons"
+          placeholder="Search icons"
+          // the picker opens to be searched (#281)
+          autoFocus
+          value={query}
+          onChange={(ev) => {
+            setQuery(ev.target.value);
+            setTip(null);
+          }}
+          onKeyDown={(ev) => {
+            if (ev.key === "Escape" && query) {
+              // the first Esc clears the word; the next one closes the popover
+              ev.stopPropagation();
+              setQuery("");
+            } else if (ev.key === "ArrowDown") {
+              ev.preventDefault();
+              cellsOf()[0]?.focus();
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
+        />
+      </label>
+      {matches.length === 0 ? (
+        <div className="flex flex-col items-center gap-1.5 pt-4 pb-2.5 text-center">
+          <Search size={28} strokeWidth={1.5} aria-hidden="true" className="text-line-strong" />
+          <p className="text-[12px] text-muted-strong">No icons match “{query.trim()}”</p>
+          <button
+            type="button"
+            className={`rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-ink hover:bg-hover ${FOCUS_RING}`}
+            onClick={() => {
+              setQuery("");
+              field.current?.focus();
+            }}
+          >
+            Clear search
+          </button>
+        </div>
+      ) : (
+        <div
+          className="overflow-y-auto"
+          style={{ maxHeight: ICON_GRID_HEIGHT }}
+          // a cell the keyboard moved to scrolls the grid: its name follows it
+          onScroll={() => {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement && active.hasAttribute("data-icon-cell")) {
+              showTip(active.getAttribute("aria-label") ?? "", active);
+            } else {
+              setTip(null);
+            }
+          }}
         >
-          <Ban size={16} strokeWidth={1.5} aria-hidden="true" className={TEXT_MUTED_ON_FILL} />
-        </button>
+          <fieldset
+            ref={grid}
+            aria-label="Icons"
+            className="m-0 grid min-w-0 grid-cols-7 gap-0.5 border-0 p-0"
+            onKeyDown={onGridKey}
+          >
+            {/* an id this build does not know — kept in view so nothing is lost */}
+            {!query && current !== null && !isIconId(current)
+              ? cell("unknown", current, `Unknown (${current})`, true)
+              : null}
+            {matches.map((id) =>
+              cell(id, id, ICON_LABELS[id], !query && current === id, () => pick(id)),
+            )}
+          </fieldset>
+        </div>
+      )}
+      {tip ? (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute z-10 flex h-[22px] -translate-x-1/2 -translate-y-full items-center whitespace-nowrap rounded-(--radius-control) bg-ink-surface px-[7px] text-[11px] font-medium text-surface"
+          style={{ left: tip.x, top: tip.y }}
+        >
+          {tip.label}
+        </span>
       ) : null}
-      {current !== null && !isIconId(current) ? (
-        // an id this build does not know — kept in view so nothing is lost
-        <button
-          type="button"
-          title={`Unknown (${current})`}
-          aria-label={`Unknown (${current})`}
-          aria-pressed
-          className={`${ICON_CELL} ${iconCellState(true)}`}
-        >
-          <svg width={20} height={20} aria-hidden="true">
-            <IconGlyph icon={current} size={20} color={PREVIEW_COLOR.stroke} />
-          </svg>
-        </button>
-      ) : null}
-      {ICON_IDS.map((id) => (
-        <button
-          key={id}
-          type="button"
-          title={ICON_LABELS[id]}
-          aria-label={ICON_LABELS[id]}
-          aria-pressed={current === id}
-          onClick={() => pick(id)}
-          className={`${ICON_CELL} ${iconCellState(current === id)}`}
-        >
-          <svg width={20} height={20} aria-hidden="true">
-            <IconGlyph icon={id} size={20} color={PREVIEW_COLOR.stroke} />
-          </svg>
-        </button>
-      ))}
-    </fieldset>
+    </div>
   );
 };
 
 /**
- * A class's stereotype and whether it is abstract. Its members are typed on
- * the class itself, row by row (#281).
+ * Whether a class is abstract (#281). Its stereotype and members are typed on
+ * the class itself — the stereotype from the bar's Stereotype button.
  */
 export const ClassSection = ({ e, update }: { e: E; update: UpdateNodeData }) => {
   const node = e.soleClass;
   if (!node) return null;
   return (
-    <div className="flex flex-col gap-1.5">
-      <StereotypeInput nodeId={node.id} value={node.data.stereotype ?? ""} onCommit={update} />
-      <label className="flex items-center gap-2 text-[12px] text-muted-strong">
-        <input
-          type="checkbox"
-          aria-label="Abstract"
-          className="h-3.5 w-3.5 accent-primary"
-          checked={node.data.isAbstract === true}
-          onChange={(ev) => update(node.id, { isAbstract: ev.target.checked })}
-        />
-        Abstract
-      </label>
-    </div>
+    <label className="flex items-center gap-2 text-[12px] text-muted-strong">
+      <input
+        type="checkbox"
+        aria-label="Abstract"
+        className="h-3.5 w-3.5 accent-primary"
+        checked={node.data.isAbstract === true}
+        onChange={(ev) => update(node.id, { isAbstract: ev.target.checked })}
+      />
+      Abstract
+    </label>
   );
 };
 
@@ -501,15 +453,6 @@ export const LifelineSection = ({ e }: { e: E }) => {
             </button>
           </div>
         ))}
-        <button
-          type="button"
-          className={SOFT_BUTTON}
-          onClick={() => e.addActivation(node.id)}
-          disabled={!e.canAddActivation}
-          title={e.canAddActivation ? undefined : "No room left on this lifeline"}
-        >
-          + Add activation
-        </button>
         <p className={HINT}>y offsets from the lifeline top (header is 0–40)</p>
       </div>
       <div className="border-t border-line pt-3">
@@ -595,7 +538,64 @@ export const FrameSection = ({ e, update }: { e: E; update: UpdateNodeData }) =>
   );
 };
 
-export const AlignSection = ({ e }: { e: E }) => (
+/**
+ * Arrange (#281): the order, the grouping and — two or more lifelines picked —
+ * the alignment, in one popover. A press acts at once and the popover stays.
+ */
+export const ArrangeSection = ({
+  e,
+  groupable,
+  ungroupable,
+}: {
+  e: E;
+  groupable: boolean;
+  ungroupable: boolean;
+}) => (
+  <div className="flex flex-col gap-1.5">
+    <div className="flex gap-1.5">
+      <button type="button" className={`flex-1 ${SOFT_BUTTON}`} onClick={() => e.setNodeZ("front")}>
+        Bring to front
+      </button>
+      <button type="button" className={`flex-1 ${SOFT_BUTTON}`} onClick={() => e.setNodeZ("back")}>
+        Send to back
+      </button>
+    </div>
+    <div className="flex gap-1.5">
+      <button
+        type="button"
+        className={`flex-1 ${SOFT_BUTTON}`}
+        disabled={!groupable}
+        aria-keyshortcuts={keyshortcuts("G")}
+        onClick={() => useDiagramStore.getState().groupSelection()}
+      >
+        Group{" "}
+        <span aria-hidden="true" className={TEXT_MUTED}>
+          {shortcutLabel("G")}
+        </span>
+      </button>
+      <button
+        type="button"
+        className={`flex-1 ${SOFT_BUTTON}`}
+        disabled={!ungroupable}
+        aria-keyshortcuts={keyshortcuts("G", undefined, { shift: true })}
+        onClick={() => useDiagramStore.getState().ungroupSelection()}
+      >
+        Ungroup{" "}
+        <span aria-hidden="true" className={TEXT_MUTED}>
+          {shortcutLabel("G", undefined, { shift: true })}
+        </span>
+      </button>
+    </div>
+    {e.selectedLifelines.length >= 2 ? (
+      <>
+        <SectionLabel flush>Align</SectionLabel>
+        <AlignRow e={e} />
+      </>
+    ) : null}
+  </div>
+);
+
+const AlignRow = ({ e }: { e: E }) => (
   <div className="flex gap-1.5">
     <button
       type="button"
@@ -860,10 +860,24 @@ export const RelationSection = ({ e }: { e: E }) => (
 );
 
 /** the swatch the Color buttons show: the selection's own colour */
-export const ColorDot = ({ color }: { color: PaletteColor | undefined }) => (
-  <span
-    aria-hidden="true"
-    className="block h-4 w-4 rounded-full"
-    style={swatchStyle(color, false)}
-  />
-);
+export const ColorDot = ({
+  color,
+  mixed = false,
+}: {
+  color: PaletteColor | undefined;
+  /** the picked shapes differ: a grey dot, no colour named (#281) */
+  mixed?: boolean;
+}) =>
+  mixed ? (
+    <span
+      aria-hidden="true"
+      data-mixed
+      className="block h-4 w-4 rounded-full border-[1.5px] border-frame-dash bg-tile-mono"
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      className="block h-4 w-4 rounded-full"
+      style={swatchStyle(color, false)}
+    />
+  );

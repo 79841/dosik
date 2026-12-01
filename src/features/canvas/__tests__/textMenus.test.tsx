@@ -39,7 +39,7 @@ describe("right-click on a text in a shape — that text's menu (#281)", () => {
 
   const openOnText = (
     nodeId: string,
-    textPart: "description" | "badge" | "attributes",
+    textPart: "description" | "badge" | "attributes" | "columns",
     line?: number,
   ) =>
     act(() => {
@@ -111,6 +111,28 @@ describe("right-click on a text in a shape — that text's menu (#281)", () => {
     expect(ui().nodeTextEdit).toEqual({ nodeId: "c", part: "attributes", line: 1 });
   });
 
+  it("an entity's row is a field: Edit field, Remove field", () => {
+    load([
+      {
+        op: "add_node",
+        node: {
+          id: "e",
+          label: "orders",
+          shape: "entity",
+          columns: ["id uuid PK", "total numeric"],
+          x: 0,
+          y: 0,
+        },
+      },
+    ]);
+    openOnText("e", "columns", 1);
+    render(<NodeContextMenu />);
+    expect(screen.getByRole("menu", { name: "Field actions" })).toBeInTheDocument();
+    expect(item(/Edit field/)).toBeInTheDocument();
+    fireEvent.click(item("Remove field"));
+    expect(data("e").columns).toEqual(["id uuid PK"]);
+  });
+
   it("a text that went meanwhile falls back to the shape's menu", () => {
     load(BOX);
     openOnText("b", "badge");
@@ -145,7 +167,7 @@ describe("the shape's menu: Edit text and Add … (#281)", () => {
     expect(ui().nodeTextEdit).toEqual({ nodeId: "b", part: "description", adding: true });
   });
 
-  it("a class adds attributes and methods, an entity columns", () => {
+  it("a class adds attributes and methods, an entity fields", () => {
     load([
       { op: "add_node", node: { id: "c", label: "Order", shape: "class", x: 0, y: 0 } },
       { op: "add_node", node: { id: "e", label: "orders", shape: "entity", x: 300, y: 0 } },
@@ -157,7 +179,7 @@ describe("the shape's menu: Edit text and Add … (#281)", () => {
     unmount();
     openOnShape("e");
     render(<NodeContextMenu />);
-    fireEvent.click(item("Add column"));
+    fireEvent.click(item("Add field"));
     expect(ui().nodeTextEdit).toEqual({ nodeId: "e", part: "columns", adding: true });
   });
 

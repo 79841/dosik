@@ -170,6 +170,34 @@ export const lineRange = (text: string, line: number): [number, number] => {
   return [from, from + (lines[index]?.length ?? 0)];
 };
 
+/** what a text is called in the menus and on the edit bar — one row of a compartment is one attribute */
+export const TEXT_NOUN: Record<NodeTextPart, string> = {
+  label: "name",
+  description: "description",
+  badge: "badge",
+  stereotype: "stereotype",
+  attributes: "attribute",
+  methods: "method",
+  columns: "field",
+};
+
+/**
+ * What an edit bar button for a text opens: the text itself when the shape
+ * shows it, a new one when it does not — and a compartment always takes
+ * another row
+ */
+export const barTextEdit = (
+  data: ShapeNodeData,
+  part: NodeTextPart,
+): { part: NodeTextPart; adding: boolean } => ({
+  part,
+  adding: isListPart(part) || !nodeTextParts(data).includes(part),
+});
+
+/** the button's name and tooltip — what a press does: "Add description", "Edit description" */
+export const barTextLabel = (data: ShapeNodeData, part: NodeTextPart): string =>
+  `${barTextEdit(data, part).adding ? "Add" : "Edit"} ${TEXT_NOUN[part]}`;
+
 /** what right-click › Add … offers: a box's or frame's missing texts, a row of a compartment */
 export const addableTextParts = (data: ShapeNodeData): { part: NodeTextPart; enabled: boolean }[] =>
   partsOf(data.shape)
