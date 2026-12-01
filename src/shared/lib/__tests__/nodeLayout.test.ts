@@ -5,15 +5,20 @@ import {
   badgeBox,
   badgeLayout,
   contentLift,
+  fragmentGuardBand,
+  frameTitleBand,
   frameTitleRight,
+  iconLabelBand,
   labelBox,
+  labelLineHeights,
   NODE_LABEL,
   nodeDecorLayout,
   nodeLabelLayout,
 } from "../nodeLayout";
-import { BORDER_TITLE } from "../palette";
+import { BORDER_TITLE, FRAGMENT_GUARD, ICON_LABEL_H } from "../palette";
 import { createShapeNode } from "../store/nodeFactory";
-import { textWidth } from "../textLayout";
+import { runsText, runsWidth, textWidth } from "../textLayout";
+import type { NodeTextStyles } from "../textStyle";
 import type { DiagramNode, ShapeKind } from "../types";
 
 const node = (
@@ -145,5 +150,170 @@ describe("a frame's title leaves room for its tag (#210)", () => {
     const tag = badgeBox(badgeLayout("edge", "frame", 400, 300));
     expect(title.x + title.width).toBeLessThanOrEqual(tag.x - BORDER_TITLE.padX + 1e-9);
     expect(tag.height).toBe(DECOR.tagHeight);
+  });
+});
+
+describe("styled names and descriptions are laid out letter by letter (#282)", () => {
+  // "Charges cards" — "cards" bold and XL
+  const bigWord = { spans: [{ from: 8, to: 13, bold: true, size: "XL" as const }] };
+  const styled = (
+    textStyles: NodeTextStyles,
+    data: Partial<DiagramNode["data"]> = {},
+    w = 160,
+    h = 84,
+  ) => node("rect", { label: "Charges cards", ...data, textStyles }, w, h);
+
+  it("a bold XL word in a name: runs per line, the line as tall as its biggest letter", () => {
+    const label = nodeLabelLayout(styled({ label: bigWord }), 160, 84)!;
+    expect(label.fontSize).toBe(12);
+    expect(label.runs).toHaveLength(1);
+    expect(label.runs![0]!.runs.map((r) => [r.text, r.px, r.bold])).toEqual([
+      ["Charges ", 12, false],
+      ["cards", 24, true],
+    ]);
+    expect(label.runs![0]!.px).toBe(24);
+    expect(labelLineHeights(label)).toEqual([24 * 1.375]);
+    const box = labelBox(label);
+    expect(box.width).toBeCloseTo(runsWidth(label.runs![0]!.runs));
+    expect(box.height).toBeCloseTo(24 * 1.375);
+    expect(label.lines).toEqual(["Charges cards"]);
+  });
+
+  it("a narrow box wraps the big word to its own taller line", () => {
+    const label = nodeLabelLayout(styled({ label: bigWord }, {}, 100, 84), 100, 84)!;
+    expect(label.runs!.map((l) => [runsText(l.runs), l.px])).toEqual([
+      ["Charges", 12],
+      ["cards", 24],
+    ]);
+    expect(labelLineHeights(label)).toEqual([12 * 1.375, 24 * 1.375]);
+    // centred as a block in the box
+    const box = labelBox(label);
+    expect(box.y + box.height / 2).toBeCloseTo(42);
+  });
+
+  it("a description takes its own styles at its own size (11)", () => {
+    const decor = nodeDecorLayout(
+      node(
+        "rect",
+        {
+          label: "Pay",
+          description: "Charges cards",
+          textStyles: { description: bigWord },
+        },
+        200,
+        120,
+      ),
+      200,
+      120,
+    )!;
+    expect(decor.description!.fontSize).toBe(11);
+    expect(decor.description!.runs![0]!.runs.map((r) => [r.text, r.px, r.bold])).toEqual([
+      ["Charges ", 11, false],
+      ["cards", 22, true],
+    ]);
+    expect(decor.label!.runs).toBeUndefined();
+    // the label sits above the taller description, the two centred as one stack
+    const label = labelBox(decor.label!);
+    const desc = labelBox(decor.description!);
+    expect(desc.y).toBeCloseTo(label.y + label.height + DECOR.descriptionGap);
+    expect((label.y + desc.y + desc.height) / 2).toBeCloseTo(60);
+  });
+
+  it("a style that only sizes the whole text is plain text at that size", () => {
+    const label = nodeLabelLayout(styled({ label: { size: "L" } }), 160, 84)!;
+    expect(label.runs).toBeUndefined();
+    expect(label).toMatchObject({ fontSize: 16, lineHeight: 16 * 1.375, lines: ["Charges cards"] });
+  });
+
+  it("a line all smaller than the whole text keeps the whole text's height — the canvas box is set at it", () => {
+    const label = nodeLabelLayout(
+      node("rect", {
+        label: "ab\ncd",
+        textStyles: { label: { size: "XL", spans: [{ from: 0, to: 2, size: "S" }] } },
+      }),
+      160,
+      56,
+    )!;
+    expect(label.runs!.map((l) => l.px)).toEqual([24, 24]);
+    expect(label.runs![0]!.runs[0]!.px).toBe(10);
+  });
+
+  it("with no style the layout is the plain one, unchanged", () => {
+    const plain = nodeLabelLayout(node("rect", { label: "Charges cards" }), 160, 84)!;
+    expect(plain.runs).toBeUndefined();
+    expect(plain).toEqual({
+      lines: ["Charges cards"],
+      x: 80,
+      centerY: 42,
+      anchor: "middle",
+      fontSize: 12,
+      fontWeight: 600,
+      lineHeight: NODE_LABEL.lineHeight,
+    });
+  });
+
+  it("a big word under a tag moves the content down past it, as measured at its size", () => {
+    const n = node(
+      "rect",
+      {
+        label: "Go cards",
+        badge: "beta",
+        textStyles: { label: { spans: [{ from: 3, to: 8, size: "XL" }] } },
+      },
+      160,
+      70,
+    );
+    const lift = contentLift(n, 160, 70);
+    const label = labelBox(nodeLabelLayout(n, 160, 70)!);
+    const tag = badgeBox(badgeLayout("beta", "rect", 160, 70));
+    expect(lift).toBeGreaterThan(0);
+    expect(label.y).toBeCloseTo(tag.y + tag.height + GAP, 5);
+  });
+});
+
+describe("bands grow with the whole text's size (#282, #274 D6)", () => {
+  it("band heights at the text's own size are the bands as they were", () => {
+    expect(frameTitleBand(12)).toBe(BORDER_TITLE.height);
+    expect(fragmentGuardBand(11)).toBe(FRAGMENT_GUARD.height);
+    expect(iconLabelBand(12)).toBe(ICON_LABEL_H);
+    expect(frameTitleBand(24)).toBe(32);
+    expect(fragmentGuardBand(22)).toBe(36);
+    expect(iconLabelBand(24)).toBe(44);
+  });
+
+  it("a frame's XL title stays centred on the border", () => {
+    const f = node("frame", { label: "VPC", textStyles: { label: { size: "XL" } } }, 400, 300);
+    const title = nodeLabelLayout(f, 400, 300)!;
+    expect(title).toMatchObject({ fontSize: 24, centerY: 0 });
+  });
+
+  it("a fragment's XL condition is centred in its band, the band's top kept", () => {
+    const g = node("fragment", { label: "[ok]", textStyles: { label: { size: "XL" } } }, 300, 200);
+    const guard = nodeLabelLayout(g, 300, 200)!;
+    expect(guard.fontSize).toBe(22);
+    expect(guard.centerY).toBeCloseTo(FRAGMENT_GUARD.top + fragmentGuardBand(22) / 2);
+  });
+
+  it("an icon's XL name band keeps its top and grows down", () => {
+    const i = node("icon", { label: "DB", textStyles: { label: { size: "XL" } } }, 96, 96);
+    const name = nodeLabelLayout(i, 96, 96)!;
+    expect(name.fontSize).toBe(24);
+    expect(name.centerY).toBeCloseTo(96 - ICON_LABEL_H + iconLabelBand(24) / 2);
+  });
+
+  it("an icon's styled name is cut with an ellipsis like a plain one", () => {
+    const i = node(
+      "icon",
+      {
+        label: "Payments Gateway",
+        textStyles: { label: { spans: [{ from: 0, to: 8, bold: true }] } },
+      },
+      96,
+      96,
+    );
+    const name = nodeLabelLayout(i, 96, 96)!;
+    expect(name.runs).toHaveLength(1);
+    expect(runsText(name.runs![0]!.runs).endsWith("…")).toBe(true);
+    expect(name).toMatchObject({ x: 4, anchor: "start" });
   });
 });

@@ -56,8 +56,8 @@ describe("Entity (#5)", () => {
   });
 
   it("height is the header band + column rows", () => {
-    expect(entityNodeHeight([])).toBe(ENTITY_HEADER_H);
-    expect(entityNodeHeight(["a int", "b int"])).toBe(
+    expect(entityNodeHeight({ columns: [] })).toBe(ENTITY_HEADER_H);
+    expect(entityNodeHeight({ columns: ["a int", "b int"] })).toBe(
       ENTITY_HEADER_H + ENTITY_ROWS_PAD * 2 + 2 * ENTITY_ROW_H,
     );
   });

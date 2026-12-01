@@ -59,6 +59,7 @@ import {
   SectionLabel,
   TextSection,
 } from "./sections";
+import { TextStepButtons, TextStylesSection } from "./textSection";
 
 /** a line whose path carries something the user moved by hand */
 const hasHandShapedPath = (edge: DiagramEdge): boolean =>
@@ -334,13 +335,18 @@ export const EditBar = () => {
   // a box takes a description, a badge and an icon above its name
   const decor = soleKind !== undefined && takesDecor(soleKind);
   const takesIcon = decor || soleKind === "icon";
+  // the texts' sizes and styles, after Color (#282) — an image draws none: its
+  // one text is its alt text
+  const styled = node !== undefined && e.textRows.length > 0;
   // the sections the selection offers right now; an open one that is no longer
   // among them (the bar went away, undo turned the class back into a box)
   // closes rather than popping up again later by itself
   const offered = new Set<string>([
     ...(coloured ? ["color"] : []),
-    // drawn texts are typed on the canvas (#281); an image's alt text is not drawn
+    // drawn texts are typed on the canvas (#281) and styled from Text (#282); an
+    // image's alt text is not drawn, and is typed in its own popover
     ...(soleKind === "image" ? ["text"] : []),
+    ...(styled ? ["styles"] : []),
     ...(takesIcon ? ["icon"] : []),
     ...(soleKind === "class" ? ["class"] : []),
     ...(soleKind === "lifeline" ? ["lifeline"] : []),
@@ -416,6 +422,17 @@ export const EditBar = () => {
               {...panel("color")}
             >
               <NodeColorSection e={e} />
+            </Panel>
+          ) : null}
+          {styled ? (
+            <Panel
+              label="Text"
+              glyph={<Type {...icon} />}
+              width={288}
+              action={<TextStepButtons rows={e.textRows} />}
+              {...panel("styles")}
+            >
+              <TextStylesSection rows={e.textRows} />
             </Panel>
           ) : null}
           {soleKind === "image" ? (

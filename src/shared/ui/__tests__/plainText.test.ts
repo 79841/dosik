@@ -75,8 +75,9 @@ describe("Text input fields turn off autocapitalize, autocorrect and spellcheck 
     // #220 adds From Mermaid…'s textarea. #229 takes the page tabs' rename
     // field away with the pages. #281 takes the shape's label textarea and the
     // edit bar's description, badge and member fields: the shape's texts are
-    // typed in place, in the editor checked below)
-    expect(checked).toBe(11);
+    // typed in place, in the editor checked below. #282 adds the Text
+    // popover's px field and the right-click Size › Other… field)
+    expect(checked).toBe(13);
   });
 
   it("Every rich text editor turns the three off on its editable element (#281)", () => {

@@ -56,7 +56,7 @@ const MARK_KEYS = ["bold", "italic", "strike", "size"] as const;
 type MarkKey = (typeof MARK_KEYS)[number];
 
 /** a letter's marks, whole and span together — `size` "M" is the text's own size */
-interface Resolved {
+export interface Resolved {
   bold: boolean;
   italic: boolean;
   strike: boolean;
@@ -240,6 +240,26 @@ const parts = (text: string, style: unknown): { whole: TextMarks; spans: TextSpa
 export const normalizeTextStyle = (text: string, style: unknown): TextStyle | undefined => {
   const { whole, spans } = parts(text, style);
   return fromLetters(lettersOf(text.length, whole, spans), whole);
+};
+
+/** every letter's marks, whole and spans together — what an editor shows letter by letter */
+export const textLetters = (text: string, style: TextStyle | undefined): Resolved[] => {
+  const { whole, spans } = parts(text, style);
+  return lettersOf(text.length, whole, spans);
+};
+
+/**
+ * An editor's letters back to a style. `hint` is the style the text opened
+ * with: what every letter shares becomes the whole text's, and an empty text
+ * keeps the hint's whole marks (a size set before anything was typed).
+ */
+export const styleOfLetters = (
+  text: string,
+  letters: Resolved[],
+  hint: TextStyle | undefined,
+): TextStyle | undefined => {
+  const { whole } = parts(text, hint);
+  return fromLetters(letters.slice(0, text.length), whole);
 };
 
 // ── drawing ───────────────────────────────────────────────────────────────────

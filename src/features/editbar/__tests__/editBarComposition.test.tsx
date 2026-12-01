@@ -50,38 +50,43 @@ const LINE = [
   "Reset path — undo the bends and label you moved",
 ];
 
-describe("the edit bar's buttons for each selection (#281 — Text comes with #282)", () => {
+describe("the edit bar's buttons for each selection (#281, Text after Color #282)", () => {
   const cases: [string, DiagramNode[], string[], string[]][] = [
     [
       "a box without description, badge or icon",
       [node("a", { shape: "rect" })],
       ["a"],
-      ["Color", "Add description", "Add badge", "Icon", "Arrange", "Delete selection"],
+      ["Color", "Text", "Add description", "Add badge", "Icon", "Arrange", "Delete selection"],
     ],
     [
       "a box with them — the same buttons, Edit instead of Add",
       [node("a", { shape: "rect", description: "Charges", badge: "beta", icon: "server" })],
       ["a"],
-      ["Color", "Edit description", "Edit badge", "Icon", "Arrange", "Delete selection"],
+      ["Color", "Text", "Edit description", "Edit badge", "Icon", "Arrange", "Delete selection"],
     ],
     [
       "a sticky note — as a box",
       [node("a", { shape: "sticky" })],
       ["a"],
-      ["Color", "Add description", "Add badge", "Icon", "Arrange", "Delete selection"],
+      ["Color", "Text", "Add description", "Add badge", "Icon", "Arrange", "Delete selection"],
     ],
     [
       "a frame",
       [node("a", { shape: "frame" })],
       ["a"],
-      ["Color", "Add badge", "Arrange", "Delete selection"],
+      ["Color", "Text", "Add badge", "Arrange", "Delete selection"],
     ],
-    ["a text", [node("a", { shape: "text" })], ["a"], ["Color", "Arrange", "Delete selection"]],
+    [
+      "a text",
+      [node("a", { shape: "text" })],
+      ["a"],
+      ["Color", "Text", "Arrange", "Delete selection"],
+    ],
     [
       "an icon shape",
       [node("a", { shape: "icon", icon: "server" })],
       ["a"],
-      ["Color", "Icon", "Arrange", "Delete selection"],
+      ["Color", "Text", "Icon", "Arrange", "Delete selection"],
     ],
     [
       "a class",
@@ -89,6 +94,7 @@ describe("the edit bar's buttons for each selection (#281 — Text comes with #2
       ["a"],
       [
         "Color",
+        "Text",
         "Add stereotype",
         "Add attribute",
         "Add method",
@@ -101,19 +107,19 @@ describe("the edit bar's buttons for each selection (#281 — Text comes with #2
       "an entity",
       [node("a", { shape: "entity" })],
       ["a"],
-      ["Color", "Add field", "Arrange", "Delete selection"],
+      ["Color", "Text", "Add field", "Arrange", "Delete selection"],
     ],
     [
       "a lifeline",
       [node("a", { shape: "lifeline" })],
       ["a"],
-      ["Color", "Add activation", "Activations", "Arrange", "Delete selection"],
+      ["Color", "Text", "Add activation", "Activations", "Arrange", "Delete selection"],
     ],
     [
       "a fragment",
       [node("a", { shape: "fragment" })],
       ["a"],
-      ["Color", "Fragment", "Arrange", "Delete selection"],
+      ["Color", "Text", "Fragment", "Arrange", "Delete selection"],
     ],
     [
       "an image — no Color",
@@ -131,13 +137,13 @@ describe("the edit bar's buttons for each selection (#281 — Text comes with #2
       "several shapes — the parts are about one shape",
       [node("a", { shape: "rect" }), node("b", { shape: "class" }, 300)],
       ["a", "b"],
-      ["Color", "Arrange", "Delete selection"],
+      ["Color", "Text", "Arrange", "Delete selection"],
     ],
     [
-      "several shapes with an image — Color stays",
+      "several shapes with an image — Color and Text stay",
       [node("a", { shape: "rect" }), node("b", { shape: "image", src: PNG }, 300)],
       ["a", "b"],
-      ["Color", "Arrange", "Delete selection"],
+      ["Color", "Text", "Arrange", "Delete selection"],
     ],
   ];
 
@@ -148,7 +154,15 @@ describe("the edit bar's buttons for each selection (#281 — Text comes with #2
 
   it("a shape with a line — the mixed bar, whatever the shapes", () => {
     show([node("a", { shape: "class" }), node("b", { shape: "rect" }, 300)], ["a"], "picked");
-    expect(barButtons()).toEqual(["Color", "Arrange", ...LINE, "Delete selection"]);
+    expect(barButtons()).toEqual(["Color", "Text", "Arrange", ...LINE, "Delete selection"]);
+  });
+
+  it("images alone have no Text — an image's one text is its alt text (#282)", () => {
+    show(
+      [node("a", { shape: "image", src: PNG }), node("b", { shape: "image", src: PNG }, 300)],
+      ["a", "b"],
+    );
+    expect(barButtons()).toEqual(["Color", "Arrange", "Delete selection"]);
   });
 
   it("a line alone — unchanged", () => {

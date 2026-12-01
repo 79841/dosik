@@ -8,8 +8,11 @@ import { useMenuKeys } from "../../shared/lib/useMenuKeys";
 import { usePopupPosition } from "../../shared/lib/usePopupPosition";
 import { useOutsideDismiss } from "../../shared/lib/useOutsideDismiss";
 import { hasExportableSelection } from "../export/selection";
+import { edgeTexts } from "../inspector/wholeTextStyles";
 import { useCanvasUiStore } from "./canvasUiStore";
 import { ExportSelectionItems } from "./ExportSelectionItems";
+import { MenuSubmenu } from "./menuParts";
+import { TextStyleItems } from "./textStyleMenu";
 
 const PATH_STYLES: { id: EdgePathStyle; label: string }[] = [
   { id: "orthogonal", label: "Elbow" },
@@ -38,7 +41,7 @@ const MenuButton = ({
   </button>
 );
 
-/** Right-click menu for edges. */
+/** Right-click menu for edges — and Text › for the centre label's size and styles (#282). */
 export const EdgeContextMenu = () => {
   const menu = useCanvasUiStore((s) => s.edgeMenu);
   const setEdgeMenu = useCanvasUiStore((s) => s.setEdgeMenu);
@@ -76,6 +79,8 @@ export const EdgeContextMenu = () => {
 
   if (!shown || !edge) return null;
   const store = useDiagramStore.getState();
+  // a line with no centre label has nothing for Text › to style
+  const centre = edgeTexts(edge, ["label"]);
 
   return (
     <div
@@ -148,6 +153,11 @@ export const EdgeContextMenu = () => {
       >
         Edit label
       </MenuButton>
+      {centre.length > 0 ? (
+        <MenuSubmenu label="Text" width="w-43">
+          <TextStyleItems texts={centre} close={close} />
+        </MenuSubmenu>
+      ) : null}
       <MenuButton
         onClick={() => {
           store.reverseEdge(edge.id);

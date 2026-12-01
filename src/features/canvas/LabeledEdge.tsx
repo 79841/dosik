@@ -361,6 +361,8 @@ export const LabeledEdge = ({
       { which: "end", point: endPoint, text: data?.labelEnd ?? "", draggable: false },
     ] as const
   )
+    // each label with its own styles (#282)
+    .map((slot) => ({ ...slot, style: data?.textStyles?.[labelKey(slot.which)] }))
     .map((slot) => ({ ...slot, editing: editState?.which === slot.which }))
     .filter((slot) => slot.text || slot.editing);
   /**
@@ -411,6 +413,7 @@ export const LabeledEdge = ({
       key={slot.which}
       point={slot.point}
       text={slot.text}
+      style={slot.style}
       color={labelColor}
       editing={slot.editing}
       draggable={slot.draggable}

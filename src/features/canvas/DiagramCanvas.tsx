@@ -43,6 +43,7 @@ import { CanvasContextMenu } from "./CanvasContextMenu";
 import { pickTextPart } from "./nodeTextParts";
 import { LabeledEdge } from "./LabeledEdge";
 import { ShapeNode } from "./ShapeNode";
+import { TextBar } from "./TextBar";
 import { registerPointerAt, registerViewportCenter, registerViewportRead } from "./canvasViewport";
 import { droppedImageFiles } from "./imageFiles";
 import { placeBlobs, useImageFileDrop } from "./useImageFileDrop";
@@ -802,6 +803,8 @@ export const DiagramCanvas = () => {
       <EdgeContextMenu />
       <NodeContextMenu />
       <CanvasContextMenu />
+      {/* over the open text while it takes styles (#282) */}
+      <TextBar />
       <DropNodeMenu />
     </div>
   );

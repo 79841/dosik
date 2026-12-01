@@ -1,4 +1,4 @@
-import { baseKeymap, splitBlock } from "prosemirror-commands";
+import { baseKeymap, splitBlock, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { Slice } from "prosemirror-model";
@@ -7,7 +7,13 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { type CSSProperties, useLayoutEffect, useRef } from "react";
 
 import { useCommitDrafts } from "../../shared/lib/commitDrafts";
-import { docToText, textOffsetToPos, textToDoc } from "./textDoc";
+import type { TextStyle } from "../../shared/lib/textStyle";
+import {
+  clearActiveTextEditor,
+  setActiveTextEditor,
+  touchActiveTextEditor,
+} from "./activeTextEditor";
+import { docToStyle, docToText, textOffsetToPos, textSchema, textToDoc } from "./textDoc";
 
 /** a text's length in characters, as the store's limits count them (code points) */
 const charCount = (doc: ReturnType<typeof textToDoc>): number => [...docToText(doc)].length;
@@ -46,17 +52,30 @@ export interface TextEditorProps {
   scheme?: "light" | "dark";
   /** stretches of each line drawn in another colour, as the drawn text has them — a member's visibility mark */
   tintLine?: (line: string) => { from: number; to: number; color: string }[];
+  /**
+   * The text takes styles (#282): it opens with `textStyle`, ⌘B · ⌘I · ⌘⇧X
+   * style the selection, the text bar floats over it, and every callback is
+   * handed the style as it stands after the text. Off for a badge and a
+   * stereotype — fixed tags.
+   */
+  styled?: boolean;
+  textStyle?: TextStyle;
+  /** the text's own size (its M) in px — what the size steps count from */
+  m?: number;
   /** every change, as text — a compartment's card grows with its rows */
-  onChange?: (text: string) => void;
+  onChange?: (text: string, style?: TextStyle) => void;
   /**
    * Closed: how, the text as it stands, and whether it was touched at all —
    * an untouched editor must not write back over a change made meanwhile (an
    * agent's, the edit bar's)
    */
-  onFinish: (how: EditorFinish, text: string, touched: boolean) => void;
+  onFinish: (how: EditorFinish, text: string, touched: boolean, style?: TextStyle) => void;
   /** Save (⌘S): write what is typed so far and stay open (#219); `touched` as for `onFinish` */
-  onSave: (text: string, touched: boolean) => void;
+  onSave: (text: string, touched: boolean, style?: TextStyle) => void;
 }
+
+/** what the text bar is made of — a focus moving into it is not the text closing */
+export const TEXT_BAR_ATTR = "data-text-bar";
 
 /**
  * A shape's text, edited where it is drawn (#281): one block per line
@@ -82,6 +101,9 @@ export const TextEditor = ({
   style,
   scheme,
   tintLine,
+  styled = false,
+  textStyle,
+  m = 12,
   onChange,
   onFinish,
   onSave,
@@ -97,10 +119,14 @@ export const TextEditor = ({
   const touched = (view: EditorView) =>
     opened.current === null || !view.state.doc.eq(opened.current);
 
+  /** the style after the text, for a styled text — the callbacks' last argument */
+  const styleOf = (view: EditorView): [] | [TextStyle | undefined] =>
+    styled ? [docToStyle(view.state.doc, textStyle)] : [];
+
   useCommitDrafts(true, () => {
     const view = viewRef.current;
     if (!view) return;
-    onSave(docToText(view.state.doc), touched(view));
+    onSave(docToText(view.state.doc), touched(view), ...styleOf(view));
     // what is saved is the new starting point: closing untouched after it writes nothing
     opened.current = view.state.doc;
   });
@@ -114,7 +140,7 @@ export const TextEditor = ({
       if (closed) return true;
       // Tab moves on, and the owner may keep this editor going
       if (how === "commit" || how === "cancel") closed = true;
-      latest.current.onFinish(how, docToText(view.state.doc), touched(view));
+      latest.current.onFinish(how, docToText(view.state.doc), touched(view), ...styleOf(view));
       // kept going after Tab wrote it, what it holds is the new starting point
       if (!closed) opened.current = view.state.doc;
       return true;
@@ -130,6 +156,10 @@ export const TextEditor = ({
         "Mod-z": undo,
         "Shift-Mod-z": redo,
         "Mod-y": redo,
+        // a fixed tag takes no style: the keys do nothing rather than the webview's own bold
+        "Mod-b": styled ? toggleMark(textSchema.marks.bold) : () => true,
+        "Mod-i": styled ? toggleMark(textSchema.marks.italic) : () => true,
+        "Shift-Mod-x": styled ? toggleMark(textSchema.marks.strike) : () => true,
       }),
       keymap(baseKeymap),
     ];
@@ -175,7 +205,7 @@ export const TextEditor = ({
         }),
       );
     }
-    const doc = textToDoc(value);
+    const doc = textToDoc(value, styled ? textStyle : undefined, m);
     opened.current = doc;
     const [from, to] = select ?? [0, value.length];
     const state = EditorState.create({
@@ -198,7 +228,8 @@ export const TextEditor = ({
       },
       dispatchTransaction: (tr) => {
         view.updateState(view.state.apply(tr));
-        if (tr.docChanged) latest.current.onChange?.(docToText(view.state.doc));
+        if (tr.docChanged) latest.current.onChange?.(docToText(view.state.doc), ...styleOf(view));
+        if (styled) touchActiveTextEditor(view);
       },
       // pasted text: one line for a one-line text, and cut to what the limit
       // leaves room for rather than refused whole
@@ -217,7 +248,10 @@ export const TextEditor = ({
         return new Slice(textToDoc(fitted).content, 1, 1);
       },
       handleDOMEvents: {
-        blur: () => {
+        blur: (_v, event) => {
+          // into the text bar (its px field) is still styling this text
+          const next = (event as FocusEvent).relatedTarget;
+          if (next instanceof Element && next.closest(`[${TEXT_BAR_ATTR}]`)) return false;
           finish("commit");
           return false;
         },
@@ -225,9 +259,11 @@ export const TextEditor = ({
     });
     viewRef.current = view;
     views.set(view.dom, view);
+    if (styled) setActiveTextEditor(view, m);
     view.focus();
     return () => {
       closed = true;
+      clearActiveTextEditor(view);
       views.delete(view.dom);
       viewRef.current = null;
       view.destroy();

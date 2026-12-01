@@ -1,16 +1,15 @@
 import {
   ENTITY_COLUMN_FONT,
-  ENTITY_HEADER_H,
   ENTITY_KEY_FONT,
   ENTITY_NAME_FONT,
-  ENTITY_ROW_H,
-  ENTITY_ROWS_PAD,
   ENTITY_TEXT_PAD,
   entityKeyGutter,
-  parseColumn,
+  entityLayout,
 } from "../../shared/lib/entityShape";
+import type { NodeTextStyles } from "../../shared/lib/textStyle";
 import { cardHeaderPath } from "./ClassSvg";
 import { CORNER_RADIUS } from "./cornerRadius";
+import { SvgRuns } from "./SvgRuns";
 
 /** the card's 1px edge sits half a pixel in, so it lands on whole pixels */
 const EDGE = 0.5;
@@ -33,6 +32,7 @@ export const EntitySvg = ({
   muted,
   name,
   columns,
+  textStyles,
   editingPart,
 }: {
   width: number;
@@ -51,12 +51,17 @@ export const EntitySvg = ({
   muted: string;
   name: string;
   columns?: string[];
+  /** the name's and the rows' styles (#282) */
+  textStyles?: NodeTextStyles;
   /** the text an editor sits on in the canvas — left undrawn, never two copies (#174, #281) */
   editingPart?: string;
 }) => {
-  const rows = (columns ?? []).map(parseColumn);
-  const header = Math.min(ENTITY_HEADER_H, h);
+  const layout = entityLayout({ label: name, columns, textStyles });
+  const rows = layout.rows;
+  const header = Math.min(layout.headerH, h);
   const gutter = entityKeyGutter(columns);
+  const nameStyled = textStyles?.label !== undefined;
+  const rowsStyled = textStyles?.columns !== undefined;
   return (
     <>
       <rect width={w} height={h} rx={CORNER_RADIUS.card} fill={body} />
@@ -82,11 +87,18 @@ export const EntitySvg = ({
         fontSize={ENTITY_NAME_FONT}
         fontWeight={600}
         fill={text}
+        xmlSpace={nameStyled ? "preserve" : undefined}
       >
-        {editingPart === "label" ? "" : name}
+        {editingPart === "label" ? (
+          ""
+        ) : nameStyled ? (
+          <SvgRuns runs={layout.name.runs} px={ENTITY_NAME_FONT} baseline="central" />
+        ) : (
+          name
+        )}
       </text>
-      {(editingPart === "columns" ? [] : rows).map((row, index) => {
-        const cy = ENTITY_HEADER_H + ENTITY_ROWS_PAD + ENTITY_ROW_H * (index + 0.5);
+      {(editingPart === "columns" ? [] : rows).map(({ column: row, ...styled }, index) => {
+        const cy = styled.top + styled.height / 2;
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
           <g key={index}>
@@ -109,8 +121,13 @@ export const EntitySvg = ({
               fontSize={ENTITY_COLUMN_FONT}
               fontWeight={row.keys.includes("PK") ? 600 : 400}
               fill={ink}
+              xmlSpace={rowsStyled ? "preserve" : undefined}
             >
-              {row.name}
+              {rowsStyled ? (
+                <SvgRuns runs={styled.name} px={ENTITY_COLUMN_FONT} baseline="central" />
+              ) : (
+                row.name
+              )}
             </text>
             {row.type ? (
               <text
@@ -120,8 +137,13 @@ export const EntitySvg = ({
                 dominantBaseline="central"
                 fontSize={ENTITY_COLUMN_FONT}
                 fill={muted}
+                xmlSpace={rowsStyled ? "preserve" : undefined}
               >
-                {row.type}
+                {rowsStyled ? (
+                  <SvgRuns runs={styled.type} px={ENTITY_COLUMN_FONT} baseline="central" />
+                ) : (
+                  row.type
+                )}
               </text>
             ) : null}
           </g>

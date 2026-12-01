@@ -122,7 +122,10 @@ describe("bottom edit bar (#159)", () => {
   it("a drawn text has no field here — it is typed on the canvas; an image's alt text is (#281)", () => {
     select(["a"]);
     const view = render(<EditBar />);
-    expect(button("Text")).toBeNull();
+    // Text styles the name (#282); the words are typed where they are drawn
+    open("Text");
+    expect(screen.queryByRole("textbox", { name: "Label" })).toBeNull();
+    expect(button("Alt text")).toBeNull();
 
     act(() => {
       useDiagramStore.setState((s) => ({

@@ -11,7 +11,7 @@ const draw = () =>
     <svg aria-label="canvas">
       <EntitySvg
         width={240}
-        height={entityNodeHeight(columns)}
+        height={entityNodeHeight({ columns })}
         fill="#FBEFD9"
         body="#FFFFFF"
         border="#E2DFDA"

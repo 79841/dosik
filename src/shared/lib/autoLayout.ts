@@ -43,8 +43,9 @@ const LABEL_CLEAR = 16;
  * on it as the app draws the pill. Without it a left-to-right layout put two
  * shapes 80 apart with a 146-wide label between them, which covered the line
  * and its arrowhead whole. The pills are measured as the vector SVG draws them
- * (`pillSize`); a relation's two ends and its name sit one after another along
- * the flow, with line showing between them and at both ends.
+ * (`pillSize`, each at its own sizes, #282); a relation's two ends and its
+ * name sit one after another along the flow, with line showing between them
+ * and at both ends.
  *
  * dagre *adds* a label's length to the rank gap (`ranksep`), so only what the
  * gap cannot already hold is asked for — a label that fits leaves the gap as
@@ -57,9 +58,10 @@ export const edgeLabelBox = (
   direction: LayoutDirection,
   ranksep: number,
 ): { width: number; height: number; labelpos: "c" } | null => {
-  const pills = [edge.data?.label, edge.data?.labelStart, edge.data?.labelEnd]
-    .filter((text): text is string => Boolean(text?.trim()))
-    .map(pillSize);
+  const pills = (["label", "labelStart", "labelEnd"] as const)
+    .filter((part) => Boolean(edge.data?.[part]?.trim()))
+    // each at its own sizes (#282)
+    .map((part) => pillSize(edge.data?.[part] ?? "", edge.data?.textStyles?.[part]));
   if (pills.length === 0) return null;
   const clear = LABEL_CLEAR * (pills.length + 1);
   const along = (side: "width" | "height") =>

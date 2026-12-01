@@ -15,7 +15,7 @@ export const resizeFloor = (data: ShapeNodeData): { width: number; height: numbe
     case "class":
       return { width: classNodeWidth(data, 0), height: classNodeHeight(data) };
     case "entity":
-      return { width: entityNodeWidth(data, 0), height: entityNodeHeight(data.columns) };
+      return { width: entityNodeWidth(data, 0), height: entityNodeHeight(data) };
     case "lifeline":
       return { width: 80, height: 120 };
     case "icon":

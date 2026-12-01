@@ -263,6 +263,21 @@ describe("Auto layout leaves room for edge labels — labels do not cover edges 
   it("edges without labels keep the current gap", () => {
     expect(gapOf("LR", {})).toBe(80);
   });
+
+  it("a big label is given the room it is drawn at (#282)", () => {
+    const edge = makeEdge({ id: "ab", source: "a", target: "b" });
+    const label = "show me the diagram";
+    const style = { size: "XL" as const };
+    const box = edgeLabelBox(
+      { ...edge, data: { ...edge.data!, label, textStyles: { label: style } } },
+      "LR",
+      80,
+    );
+    const plain = edgeLabelBox({ ...edge, data: { ...edge.data!, label } }, "LR", 80);
+    expect(box!.height).toBeCloseTo(pillSize(label, style).height);
+    expect(box!.width).toBeGreaterThan(plain!.width);
+    expect(box!.width).toBe(Math.ceil(pillSize(label, style).width + 2 * 16 - 80));
+  });
 });
 
 describe("Four directions — bottom→top and right→left too (#206)", () => {

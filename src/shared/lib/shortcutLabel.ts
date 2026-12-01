@@ -1,9 +1,22 @@
 import { isMacPlatform } from "./windowChrome";
 
-/** the shortcuts that are shown to the user (#217 D22, #218 D12, #219 D18) */
-export type ShortcutKey = "\\" | "," | "A" | "G" | "O" | "S" | "T" | "V" | "W" | "Z";
+/** the shortcuts that are shown to the user (#217 D22, #218 D12, #219 D18, #282 B I X) */
+export type ShortcutKey =
+  | "\\"
+  | ","
+  | "A"
+  | "B"
+  | "G"
+  | "I"
+  | "O"
+  | "S"
+  | "T"
+  | "V"
+  | "W"
+  | "X"
+  | "Z";
 
-/** with Shift too — Redo */
+/** with Shift too — Redo, Strikethrough */
 type Modifiers = { shift?: boolean };
 
 /** `⌘\` on macOS, `Ctrl+\` elsewhere — for tooltips, menus and toasts; `⇧⌘Z` with Shift */

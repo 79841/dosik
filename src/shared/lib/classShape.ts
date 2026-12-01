@@ -1,4 +1,13 @@
 import { effectiveMarkerEnd } from "./edgeUtils";
+import { joinLines } from "./textLayout";
+import {
+  type NodeTextStyles,
+  sizePx,
+  type TextRun,
+  type TextRunLine,
+  type TextStyle,
+  textRuns,
+} from "./textStyle";
 import type { EdgeVariant, MarkerShape, ShapeNodeData } from "./types";
 
 /** one member line */
@@ -51,22 +60,6 @@ export const splitVisibility = (line: string): { mark: string | null; rest: stri
 };
 
 /**
- * Height the box needs for its content. Empty compartments are not drawn — UML
- * allows omitting them, and an empty strip reads as "no members" rather than
- * "not shown". Callers treat this as the minimum a user resize may take.
- */
-export const classNodeHeight = (
-  data: Pick<ShapeNodeData, "stereotype" | "attributes" | "methods">,
-): number => {
-  const attributes = data.attributes ?? [];
-  const methods = data.methods ?? [];
-  let height = CLASS_NAME_H + (data.stereotype ? CLASS_STEREOTYPE_H : 0);
-  if (attributes.length > 0) height += CLASS_SECTION_PAD * 2 + attributes.length * CLASS_ROW_H;
-  if (methods.length > 0) height += CLASS_SECTION_PAD * 2 + methods.length * CLASS_ROW_H;
-  return height;
-};
-
-/**
  * Advance width of IBM Plex Mono as a fraction of font size. The app pins that
  * font (a project rule), and it is monospaced, so text width is exact
  * arithmetic rather than a guess — no canvas measurement needed.
@@ -95,43 +88,109 @@ export const textWidth = (line: string, font: number): number => {
   return ems * font;
 };
 
+/** the width of styled runs, each at its own size, in a card's measure */
+export const cardRunsWidth = (runs: TextRun[]): number =>
+  runs.reduce((w, run) => w + textWidth(run.text, run.px), 0);
+
+/** a field kept as rows, as lines of runs — its style lies over the rows joined by "\n" (#282) */
+export const rowRuns = (rows: string[], style: TextStyle | undefined, m: number): TextRunLine[] =>
+  rows.length === 0 ? [] : textRuns(rows.join("\n"), style, m);
+
+/** a name drawn on one line of a card's strip, its words at their sizes */
+export const cardName = (label: string, style: TextStyle | undefined, m: number): TextRunLine =>
+  joinLines(textRuns(label, style, m), sizePx(style?.size, m));
+
+/** one row of a card: its words as runs, as tall as its biggest letter (#282) */
+export interface CardRow {
+  runs: TextRun[];
+  /** its biggest letter */
+  px: number;
+  top: number;
+  height: number;
+}
+
+/** what a class card's layout reads — the store's data, or the drawing's props */
+type ClassData = Pick<ShapeNodeData, "stereotype" | "attributes" | "methods"> & {
+  label?: string;
+  textStyles?: NodeTextStyles;
+};
+
+export interface ClassLayout {
+  /** the name's strip, under the «stereotype» line if any */
+  nameTop: number;
+  nameH: number;
+  name: TextRunLine;
+  /** y of each rule between drawn compartments */
+  dividers: number[];
+  attributes: CardRow[];
+  methods: CardRow[];
+  /** what the card needs for its content */
+  height: number;
+}
+
+/**
+ * A class card's parts, top to bottom. Empty compartments are not drawn — UML
+ * allows omitting them, and an empty strip reads as "no members" rather than
+ * "not shown". A styled row (#282) is as tall as its biggest letter at the
+ * card's own row-to-text ratio, the name's strip likewise — unstyled, every
+ * part is the size it always was.
+ */
+export const classLayout = (data: ClassData): ClassLayout => {
+  const styles = data.textStyles;
+  const name = cardName(data.label ?? "", styles?.label, CLASS_NAME_FONT);
+  const nameTop = data.stereotype ? CLASS_STEREOTYPE_H : 0;
+  const nameH = CLASS_NAME_H * (name.px / CLASS_NAME_FONT);
+  const dividers: number[] = [];
+  let y = nameTop + nameH;
+  const compartment = (rows: string[] | undefined, style: TextStyle | undefined): CardRow[] => {
+    if (!rows?.length) return [];
+    dividers.push(y);
+    y += CLASS_SECTION_PAD;
+    const out = rowRuns(rows, style, CLASS_MEMBER_FONT).map((line) => {
+      const height = CLASS_ROW_H * (line.px / CLASS_MEMBER_FONT);
+      const row = { runs: line.runs, px: line.px, top: y, height };
+      y += height;
+      return row;
+    });
+    y += CLASS_SECTION_PAD;
+    return out;
+  };
+  const attributes = compartment(data.attributes, styles?.attributes);
+  const methods = compartment(data.methods, styles?.methods);
+  return { nameTop, nameH, name, dividers, attributes, methods, height: y };
+};
+
+/** Height the box needs for its content — the minimum a user resize may take. */
+export const classNodeHeight = (data: ClassData): number => classLayout(data).height;
+
+/** y of each divider line between drawn compartments, top-relative. */
+export const classDividerYs = (data: ClassData): number[] => classLayout(data).dividers;
+
 /**
  * Width the box needs so nothing spills past its border. Mirrors
  * `classNodeHeight`: content sets the minimum, a user resize may only add.
- * Without it a long signature simply drew out over the canvas.
+ * Without it a long signature simply drew out over the canvas. Styled
+ * letters (#282) are measured at their sizes.
  */
-export const classNodeWidth = (
-  data: Pick<ShapeNodeData, "label" | "stereotype" | "attributes" | "methods">,
-  minimum: number,
-): number => {
-  const longest = (lines: string[], font: number): number =>
-    lines.reduce((max, line) => Math.max(max, textWidth(line, font)), 0);
-  const members = [...(data.attributes ?? []), ...(data.methods ?? [])];
+export const classNodeWidth = (data: ClassData, minimum: number): number => {
+  const styles = data.textStyles;
+  const rows = (lines: string[] | undefined, style: TextStyle | undefined): number[] =>
+    style
+      ? rowRuns(lines ?? [], style, CLASS_MEMBER_FONT).map((line) => cardRunsWidth(line.runs))
+      : (lines ?? []).map((line) => textWidth(line, CLASS_MEMBER_FONT));
+  const name = styles?.label
+    ? cardRunsWidth(cardName(data.label ?? "", styles.label, CLASS_NAME_FONT).runs)
+    : textWidth(data.label ?? "", CLASS_NAME_FONT);
   return Math.ceil(
     Math.max(
       minimum,
-      longest(members, CLASS_MEMBER_FONT) + CLASS_TEXT_PAD * 2,
-      longest([data.label ?? ""], CLASS_NAME_FONT) + CLASS_TEXT_PAD * 2,
-      longest(data.stereotype ? [`«${data.stereotype}»`] : [], CLASS_STEREOTYPE_FONT) +
+      ...rows(data.attributes, styles?.attributes).map((w) => w + CLASS_TEXT_PAD * 2),
+      ...rows(data.methods, styles?.methods).map((w) => w + CLASS_TEXT_PAD * 2),
+      name + CLASS_TEXT_PAD * 2,
+      (data.stereotype ? textWidth(`«${data.stereotype}»`, CLASS_STEREOTYPE_FONT) : 0) +
         CLASS_TEXT_PAD * 2,
     ),
   );
-};
-
-/** y of each divider line between drawn compartments, top-relative. */
-export const classDividerYs = (
-  data: Pick<ShapeNodeData, "stereotype" | "attributes" | "methods">,
-): number[] => {
-  const attributes = data.attributes ?? [];
-  const methods = data.methods ?? [];
-  const ys: number[] = [];
-  let y = CLASS_NAME_H + (data.stereotype ? CLASS_STEREOTYPE_H : 0);
-  if (attributes.length > 0) {
-    ys.push(y);
-    y += CLASS_SECTION_PAD * 2 + attributes.length * CLASS_ROW_H;
-  }
-  if (methods.length > 0) ys.push(y);
-  return ys;
 };
 
 /**

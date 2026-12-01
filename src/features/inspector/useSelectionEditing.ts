@@ -12,6 +12,7 @@ import type {
   LifelineActivation,
   PaletteColor,
 } from "../../shared/lib/types";
+import { type TextRow, textRows } from "./wholeTextStyles";
 
 export interface SelectionEditing {
   /** selected nodes excluding anchor dots (free-arrow endpoints) */
@@ -27,6 +28,8 @@ export interface SelectionEditing {
   soleShape: DiagramNode | undefined;
   /** the colour every picked shape shares — undefined when they differ (#281) */
   sharedColor: PaletteColor | undefined;
+  /** the Text popover's rows: the picked shapes' texts, and the picked lines' labels (#282) */
+  textRows: TextRow[];
   /** the selection is exactly one lifeline — activation editing target */
   soleLifeline: DiagramNode | undefined;
   setNodeColor: (color: PaletteColor) => void;
@@ -131,6 +134,7 @@ export const useSelectionEditing = (): SelectionEditing => {
     firstEdge: selectedEdges[0],
     soleShape: shapeNodes.length === 1 && selectedEdges.length === 0 ? shapeNodes[0] : undefined,
     sharedColor,
+    textRows: textRows(shapeNodes, selectedEdges),
     soleLifeline,
     setNodeColor: (color) =>
       useDiagramStore.getState().setNodesColor(

@@ -64,6 +64,15 @@ describe("useSelectionEditing", () => {
     expect(result.current.sharedColor).toBe("rose");
   });
 
+  it("textRows: the picked shapes' texts a row per kind, the picked line's labels with them (#282)", () => {
+    act(() => useDiagramStore.getState().updateEdgeData("e1", { label: "pays" }));
+    const { result } = renderHook(() => useSelectionEditing());
+    expect(result.current.textRows.map((r) => [r.label, r.count])).toEqual([
+      ["Names", 2],
+      ["Line labels", 1],
+    ]);
+  });
+
   it("setNodeColor applies to every selected node", () => {
     const { result } = renderHook(() => useSelectionEditing());
     act(() => {

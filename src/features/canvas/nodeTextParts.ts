@@ -1,12 +1,11 @@
 import {
-  CLASS_ROW_H,
   CLASS_SECTION_PAD,
   CLASS_STEREOTYPE_H,
-  classDividerYs,
+  classLayout,
   sanitizeClassMembers,
   sanitizeStereotype,
 } from "../../shared/lib/classShape";
-import { ENTITY_HEADER_H, ENTITY_ROW_H, ENTITY_ROWS_PAD } from "../../shared/lib/entityShape";
+import { ENTITY_ROWS_PAD, entityLayout } from "../../shared/lib/entityShape";
 import {
   hasBadge,
   sanitizeBadge,
@@ -226,10 +225,11 @@ export const STEREOTYPE_LINE = { top: CLASS_STEREOTYPE_H / 2 + 6 - 7 - 1.2, heig
 /**
  * Where a compartment's area starts on its card — the rule above it — for the
  * rows `data` holds: the methods follow the attributes when there are any.
+ * From the card's own layout, so a styled name or row (#282) moves it too.
  */
 export const compartmentTop = (data: ShapeNodeData, part: ListPart): number => {
-  if (part === "columns") return ENTITY_HEADER_H;
-  const dividers = classDividerYs(data);
+  if (part === "columns") return entityLayout(data).headerH;
+  const dividers = classLayout(data).dividers;
   const index = part === "methods" && (data.attributes?.length ?? 0) > 0 ? 1 : 0;
   return dividers[index] ?? 0;
 };
@@ -248,49 +248,39 @@ export interface RowBand {
 const rowBands = (
   part: ListPart,
   top: number,
-  count: number,
-  rowH: number,
+  rows: { top: number; height: number }[],
   pad: number,
 ): RowBand[] =>
-  Array.from({ length: count }, (_, line) => {
+  rows.map((row, line) => {
     const first = line === 0;
-    const last = line === count - 1;
-    const rowTop = top + pad + line * rowH;
+    const last = line === rows.length - 1;
     return {
       part,
       line,
-      top: first ? top : rowTop,
-      height: rowH + (first ? pad : 0) + (last ? pad : 0),
-      row: { top: rowTop, height: rowH },
+      top: first ? top : row.top,
+      height: row.height + (first ? pad : 0) + (last ? pad : 0),
+      row: { top: row.top, height: row.height },
     };
   });
 
 /**
  * The bands of a class's stereotype line and member rows, or an entity's
- * column rows — from the same numbers `ClassSvg` and `EntitySvg` draw with.
- * Empty for every other shape.
+ * column rows — from the same layout `ClassSvg` and `EntitySvg` draw with,
+ * a styled row as tall as it is drawn (#282). Empty for every other shape.
  */
 export const cardRowBands = (data: ShapeNodeData): RowBand[] => {
   if (data.shape === "entity") {
-    const count = data.columns?.length ?? 0;
-    return rowBands(
-      "columns",
-      compartmentTop(data, "columns"),
-      count,
-      ENTITY_ROW_H,
-      ENTITY_ROWS_PAD,
-    );
+    const layout = entityLayout(data);
+    return rowBands("columns", layout.headerH, layout.rows, ENTITY_ROWS_PAD);
   }
   if (data.shape !== "class") return [];
+  const layout = classLayout(data);
   const bands: RowBand[] = data.stereotype
     ? [{ part: "stereotype", line: 0, top: 0, height: CLASS_STEREOTYPE_H, row: STEREOTYPE_LINE }]
     : [];
   for (const part of ["attributes", "methods"] as const) {
-    const count = data[part]?.length ?? 0;
-    if (count > 0) {
-      bands.push(
-        ...rowBands(part, compartmentTop(data, part), count, CLASS_ROW_H, CLASS_SECTION_PAD),
-      );
+    if (layout[part].length > 0) {
+      bands.push(...rowBands(part, compartmentTop(data, part), layout[part], CLASS_SECTION_PAD));
     }
   }
   return bands;

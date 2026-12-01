@@ -11,7 +11,18 @@ import {
 } from "./nodeDecor";
 import { BORDER_TITLE, FRAGMENT_GUARD, ICON_LABEL_H, LIFELINE_HEADER_H } from "./palette";
 import { outlineInset } from "./sideAttach";
-import { ellipsize, textWidth, wrapText } from "./textLayout";
+import {
+  ellipsize,
+  ellipsizeRuns,
+  joinLines,
+  plainAt,
+  runsText,
+  runsWidth,
+  textWidth,
+  wrapRuns,
+  wrapText,
+} from "./textLayout";
+import { defaultTextPx, sizePx, type TextRunLine, type TextStyle, textRuns } from "./textStyle";
 import type { DiagramNode, ShapeKind, ShapeNodeData } from "./types";
 
 /**
@@ -40,9 +51,16 @@ export interface LabelLayout {
   x: number;
   centerY: number;
   anchor: "start" | "middle";
+  /** the whole text's size — the size the canvas sets its box at */
   fontSize: number;
   fontWeight: number;
   lineHeight: number;
+  /**
+   * A styled text (#282): each line's runs, the line as tall as its biggest
+   * letter and never shorter than `fontSize` (the canvas box's own line).
+   * Absent for a plain text — every line `lineHeight` tall at `fontSize`.
+   */
+  runs?: TextRunLine[];
 }
 
 /** a badge as a tag, its text upper-cased */
@@ -73,10 +91,30 @@ export interface DecorLayout {
 
 type Box = { x: number; y: number; width: number; height: number };
 
+/** a text's line height as a share of its size — `leading-snug` */
+const LEADING = 1.375;
+
+/** each line's height — a styled line's from its biggest letter, at the text's own leading */
+export const labelLineHeights = (label: LabelLayout): number[] =>
+  label.runs
+    ? label.runs.map((line) => (line.px * label.lineHeight) / label.fontSize)
+    : label.lines.map(() => label.lineHeight);
+
+/** each line's width — a styled line's letters each at their own size */
+const labelLineWidths = (label: LabelLayout): number[] =>
+  label.runs
+    ? label.runs.map((line) => runsWidth(line.runs))
+    : label.lines.map((line) => textWidth(line, label.fontSize));
+
+const labelHeight = (label: LabelLayout): number =>
+  label.runs
+    ? labelLineHeights(label).reduce((sum, h) => sum + h, 0)
+    : label.lines.length * label.lineHeight;
+
 /** the box a laid-out label covers, in node coordinates */
 export const labelBox = (label: LabelLayout): Box => {
-  const width = Math.max(0, ...label.lines.map((l) => textWidth(l, label.fontSize)));
-  const height = label.lines.length * label.lineHeight;
+  const width = Math.max(0, ...labelLineWidths(label));
+  const height = labelHeight(label);
   return {
     x: label.anchor === "middle" ? label.x - width / 2 : label.x,
     y: label.centerY - height / 2,
@@ -128,6 +166,79 @@ export const frameBadgeLayout = (
     : null;
 
 /**
+ * A band that holds a text grows with the whole text's size `px` (#274 D6,
+ * #282): a frame's title patch (centred on the border), a fragment's
+ * condition band (its top kept), an icon's name band (its top kept, growing
+ * down past the node so it never covers the glyph). At the text's own size
+ * each is the band it always was.
+ */
+export const frameTitleBand = (px: number): number =>
+  (BORDER_TITLE.height * px) / BORDER_TITLE.fontSize;
+export const fragmentGuardBand = (px: number): number =>
+  (FRAGMENT_GUARD.height * px) / FRAGMENT_GUARD.fontSize;
+export const iconLabelBand = (px: number): number => (ICON_LABEL_H * px) / NODE_LABEL.fontSize;
+
+/** a text as laid out: its lines, its whole size and line height, and its runs when styled */
+interface SetText {
+  lines: string[];
+  fontSize: number;
+  lineHeight: number;
+  runs?: TextRunLine[];
+}
+
+/** styled lines made at least the whole text's size tall — the canvas box's own line */
+const atLeast = (lines: TextRunLine[], px: number): TextRunLine[] =>
+  lines.map((line) => (line.px >= px ? line : { ...line, px }));
+
+/**
+ * A text wrapped in `room` at its own size `m` — or, styled (#282), each
+ * letter at its size (`wrapRuns`). A style that only sets the whole text's
+ * size is plain text at that size.
+ */
+const wrapped = (text: string, style: TextStyle | undefined, m: number, room: number): SetText => {
+  const px = sizePx(style?.size, m);
+  const font = { fontSize: px, lineHeight: px * LEADING };
+  if (style) {
+    const runs = wrapRuns(textRuns(text, style, m), room);
+    if (!plainAt(runs, px)) {
+      return { lines: runs.map((line) => runsText(line.runs)), ...font, runs: atLeast(runs, px) };
+    }
+  }
+  return { lines: wrapText(text, room, px), ...font };
+};
+
+/** a text on one line, cut with an ellipsis to fit `room` — an icon's name, a frame's title */
+const clipped = (
+  text: string,
+  style: TextStyle | undefined,
+  m: number,
+  room: number,
+): SetText & { cut: boolean } => {
+  const px = sizePx(style?.size, m);
+  const font = { fontSize: px, lineHeight: px * LEADING };
+  if (style) {
+    const line = joinLines(textRuns(text, style, m), px);
+    if (!plainAt([line], px)) {
+      const runs = ellipsizeRuns(line.runs, room, px);
+      return {
+        lines: [runsText(runs)],
+        ...font,
+        runs: atLeast([{ runs, px: Math.max(px, ...runs.map((r) => r.px)) }], px),
+        cut: runs !== line.runs,
+      };
+    }
+  }
+  const line = ellipsize(text, room, px);
+  return { lines: [line], ...font, cut: line !== text };
+};
+
+/** a node's style for one of its texts, and that text's own size */
+const styleOf = (node: LaidOutNode, part: "label" | "description") => ({
+  style: node.data.textStyles?.[part],
+  m: defaultTextPx(node.data.shape, part),
+});
+
+/**
  * How far a frame's title band stops short of its right end: the inset, and
  * past a tag set into the border there, so a long title is cut before it —
  * its canvas-coloured patch running up to the tag (#210). A step circle
@@ -147,29 +258,24 @@ const baseLabelLayout = (node: LaidOutNode, w: number, h: number): LabelLayout |
   // an image draws no label — the text is its alt text (#8)
   if (!text || shape === "class" || shape === "entity" || shape === "anchor" || shape === "image")
     return null;
-  const { fontSize, fontWeight, lineHeight } = isText
-    ? {
-        fontWeight: BODY_TEXT_WEIGHT,
-        fontSize: TEXT_SHAPE_SIZE,
-        lineHeight: TEXT_SHAPE_SIZE * 1.375,
-      }
-    : shape === "sticky"
-      ? STICKY_LABEL
-      : NODE_LABEL;
-  const font = { fontSize, fontWeight, lineHeight };
+  const fontWeight =
+    isText || shape === "sticky" || shape === "fragment" ? BODY_TEXT_WEIGHT : NODE_LABEL.fontWeight;
+  // a placeholder is drawn at the name's whole size, unmarked
+  const { style, m } = styleOf(node, "label");
+  const own = node.data.label ? style : style?.size ? { size: style.size } : undefined;
 
   if (shape === "icon") {
     // one fixed line under the glyph (px-1) — the only label ShapeNode clips
     // with an ellipsis. Clipped, a centred line starts at the left edge
-    // instead: CSS aligns overflowing text to the start
-    const line = ellipsize(text, w - 8, fontSize);
-    const clipped = line !== text;
+    // instead: CSS aligns overflowing text to the start. Its band keeps its
+    // top and grows down (#274 D6)
+    const { cut, ...set } = clipped(text, own, m, w - 8);
     return {
-      lines: [line],
-      x: clipped ? 4 : w / 2,
-      centerY: h - ICON_LABEL_H / 2,
-      anchor: clipped ? "start" : "middle",
-      ...font,
+      x: cut ? 4 : w / 2,
+      centerY: h - (ICON_LABEL_H - iconLabelBand(set.fontSize) / 2),
+      anchor: cut ? "start" : "middle",
+      fontWeight,
+      ...set,
     };
   }
   if (shape === "frame") {
@@ -180,43 +286,32 @@ const baseLabelLayout = (node: LaidOutNode, w: number, h: number): LabelLayout |
       0,
       w - BORDER_TITLE.inset - frameTitleRight(node.data) - BORDER_TITLE.padX * 2,
     );
+    const { cut: _cut, ...set } = clipped(text, own, m, room);
     return {
-      lines: [ellipsize(text, room, BORDER_TITLE.fontSize)],
       x: BORDER_TITLE.inset + BORDER_TITLE.padX,
       centerY: 0,
       anchor: "start",
-      fontSize: BORDER_TITLE.fontSize,
       fontWeight: BORDER_TITLE.fontWeight,
-      lineHeight: BORDER_TITLE.fontSize * 1.375,
+      ...set,
     };
   }
   if (shape === "fragment") {
     // the guard sits inside at the top-left (#210 D11) and wraps like every
     // other label; centred on its band, overflowing both ways
+    const set = wrapped(text, own, m, Math.max(0, w - FRAGMENT_GUARD.left - FRAGMENT_GUARD.right));
     return {
-      lines: wrapText(
-        text,
-        Math.max(0, w - FRAGMENT_GUARD.left - FRAGMENT_GUARD.right),
-        FRAGMENT_GUARD.fontSize,
-      ),
       x: FRAGMENT_GUARD.left,
-      centerY: FRAGMENT_GUARD.top + FRAGMENT_GUARD.height / 2,
+      centerY: FRAGMENT_GUARD.top + fragmentGuardBand(set.fontSize) / 2,
       anchor: "start",
-      fontSize: FRAGMENT_GUARD.fontSize,
-      fontWeight: BODY_TEXT_WEIGHT,
-      lineHeight: FRAGMENT_GUARD.fontSize * 1.375,
+      fontWeight,
+      ...set,
     };
   }
   if (shape === "sticky") {
     // items-start p-3, left-aligned
-    const lines = wrapText(text, w - 24, fontSize);
-    return {
-      lines,
-      x: 12,
-      centerY: 12 + (lines.length * lineHeight) / 2,
-      anchor: "start",
-      ...font,
-    };
+    const set = wrapped(text, own, m, w - 24);
+    const label: LabelLayout = { x: 12, centerY: 0, anchor: "start", fontWeight, ...set };
+    return { ...label, centerY: 12 + labelHeight(label) / 2 };
   }
   const padX = shape === "diamond" || shape === "hexagon" || shape === "parallelogram" ? 24 : 12;
   const band =
@@ -226,11 +321,11 @@ const baseLabelLayout = (node: LaidOutNode, w: number, h: number): LabelLayout |
         ? { top: 16, bottom: h } // pt-4 clears the lid
         : { top: 0, bottom: h };
   return {
-    lines: wrapText(text, w - padX * 2, fontSize),
     x: w / 2,
     centerY: (band.top + band.bottom) / 2,
     anchor: "middle",
-    ...font,
+    fontWeight,
+    ...wrapped(text, own, m, w - padX * 2),
   };
 };
 
@@ -245,7 +340,7 @@ const baseDecorLayout = (node: LaidOutNode, w: number, h: number): DecorLayout |
       : null;
   }
   const sticky = shape === "sticky";
-  const font = sticky ? STICKY_LABEL : NODE_LABEL;
+  const fontWeight = sticky ? STICKY_LABEL.fontWeight : NODE_LABEL.fontWeight;
   const padX = shape === "diamond" || shape === "hexagon" || shape === "parallelogram" ? 24 : 12;
   const band = shape === "cylinder" ? { top: 16, bottom: h } : { top: 0, bottom: h };
   const middle = (band.top + band.bottom) / 2;
@@ -254,29 +349,34 @@ const baseDecorLayout = (node: LaidOutNode, w: number, h: number): DecorLayout |
   const beside = iconId !== null && iconPlacement(h) === "left";
   const iconLead = beside ? DECOR.iconSizeInline + DECOR.iconGap : 0;
 
-  const lines = label ? wrapText(label, Math.max(0, avail - iconLead), font.fontSize) : [];
-  const labelH = lines.length * font.lineHeight;
-  const descLines = description ? wrapText(description, avail, DECOR.descriptionFontSize) : [];
-  const descH = descLines.length * DECOR.descriptionLineHeight;
+  const name = styleOf(node, "label");
+  const set = label
+    ? wrapped(label, name.style, name.m, Math.max(0, avail - iconLead))
+    : { lines: [], fontSize: name.m, lineHeight: name.m * LEADING };
+  const lines = set.lines;
+  const labelAt = (x: number, centerY: number, anchor: "start" | "middle"): LabelLayout => ({
+    x,
+    centerY,
+    anchor,
+    fontWeight,
+    ...set,
+  });
+  const labelH = lines.length > 0 ? labelHeight(labelAt(0, 0, "start")) : 0;
+  const desc = styleOf(node, "description");
+  const descSet = description ? wrapped(description, desc.style, desc.m, avail) : null;
   const descAt = (x: number, centerY: number, anchor: "start" | "middle"): LabelLayout | null =>
-    descLines.length > 0
-      ? {
-          lines: descLines,
-          x,
-          centerY,
-          anchor,
-          fontSize: DECOR.descriptionFontSize,
-          fontWeight: 400,
-          lineHeight: DECOR.descriptionLineHeight,
-        }
+    descSet && descSet.lines.length > 0
+      ? { x, centerY, anchor, fontWeight: 400, ...descSet }
       : null;
+  const descLayout = descAt(0, 0, "start");
+  const descH = descLayout ? labelHeight(descLayout) : 0;
 
   if (beside && iconId) {
     // one row — the icon, then the label, left-aligned as a block in the box
     const rowH = Math.max(DECOR.iconSizeInline, labelH);
     const gap = descH > 0 ? DECOR.descriptionGap : 0;
     const top = sticky ? 12 : middle - (rowH + gap + descH) / 2;
-    const labelW = Math.max(0, ...lines.map((l) => textWidth(l, font.fontSize)));
+    const labelW = Math.max(0, ...labelLineWidths(labelAt(0, 0, "start")));
     const rowW = lines.length > 0 ? iconLead + labelW : DECOR.iconSizeInline;
     const rowX = sticky ? 12 : w / 2 - rowW / 2;
     return {
@@ -286,10 +386,7 @@ const baseDecorLayout = (node: LaidOutNode, w: number, h: number): DecorLayout |
         y: top + rowH / 2 - DECOR.iconSizeInline / 2,
         size: DECOR.iconSizeInline,
       },
-      label:
-        lines.length > 0
-          ? { lines, x: rowX + iconLead, centerY: top + rowH / 2, anchor: "start", ...font }
-          : null,
+      label: lines.length > 0 ? labelAt(rowX + iconLead, top + rowH / 2, "start") : null,
       description: descAt(
         sticky ? 12 : w / 2,
         top + rowH + gap + descH / 2,
@@ -311,10 +408,7 @@ const baseDecorLayout = (node: LaidOutNode, w: number, h: number): DecorLayout |
     icon: iconId
       ? { id: iconId, x: sticky ? 12 : w / 2 - DECOR.iconSize / 2, y: top, size: DECOR.iconSize }
       : null,
-    label:
-      lines.length > 0
-        ? { lines, x, centerY: top + iconBlock + labelH / 2, anchor, ...font }
-        : null,
+    label: lines.length > 0 ? labelAt(x, top + iconBlock + labelH / 2, anchor) : null,
     description: descAt(x, top + iconBlock + labelH + gap + descH / 2, anchor),
     badge,
   };
@@ -332,14 +426,20 @@ const contentParts = (decor: DecorLayout): Box[] => {
   const lines = (label: LabelLayout | null): Box[] => {
     if (!label) return [];
     const box = labelBox(label);
-    return label.lines.map((line, i) => {
-      const width = textWidth(line, label.fontSize);
-      return {
+    const heights = labelLineHeights(label);
+    const widths = labelLineWidths(label);
+    let y = box.y;
+    return widths.map((width, i) => {
+      const height = heights[i] ?? label.lineHeight;
+      const part = {
         x: label.anchor === "middle" ? label.x - width / 2 : label.x,
-        y: box.y + i * label.lineHeight,
+        // a plain line's top as it always was — a multiple of its height
+        y: label.runs ? y : box.y + i * label.lineHeight,
         width,
-        height: label.lineHeight,
+        height,
       };
+      y += height;
+      return part;
     });
   };
   const icon = decor.icon

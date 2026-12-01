@@ -1,6 +1,6 @@
 import { type CSSProperties, Fragment } from "react";
 
-import { type TextRun, type TextStyle, textRuns } from "../../shared/lib/textStyle";
+import { sizePx, type TextRun, type TextStyle, textRuns } from "../../shared/lib/textStyle";
 
 /** what a run sets on its span — only what differs from the text drawn around it */
 export const runStyle = (run: TextRun, m: number): CSSProperties | undefined => {
@@ -14,11 +14,13 @@ export const runStyle = (run: TextRun, m: number): CSSProperties | undefined => 
 
 /**
  * A diagram text with its sizes and bold / italic / strikethrough (#282),
- * inside a `white-space: pre-wrap` box set at the text's own size `m`. With
- * no style it is the bare string, exactly as the canvas drew it before.
+ * from the text's own size `m`, inside a box set at the whole text's size —
+ * so a run carries a size only where it differs from that. With no style it
+ * is the bare string, exactly as the canvas drew it before.
  */
 export const RichText = ({ text, style, m }: { text: string; style?: TextStyle; m: number }) => {
   if (!style) return <>{text}</>;
+  const whole = sizePx(style.size, m);
   return (
     <>
       {textRuns(text, style, m).map((line, i) => (
@@ -28,7 +30,7 @@ export const RichText = ({ text, style, m }: { text: string; style?: TextStyle; 
           {i > 0 ? "\n" : null}
           {line.runs.map((run, j) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: runs are positional
-            <span key={j} style={runStyle(run, m)}>
+            <span key={j} style={runStyle(run, whole)}>
               {run.text}
             </span>
           ))}

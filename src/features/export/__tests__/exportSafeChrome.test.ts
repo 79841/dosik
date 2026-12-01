@@ -46,8 +46,9 @@ const NOT_CAPTURED = [
   "EdgeContextMenu.tsx",
   "NodeContextMenu.tsx",
   "CanvasContextMenu.tsx",
-  // the items and submenus of those popups (#281)
+  // the items and submenus of those popups (#281), and their text styles (#282)
   "menuParts.tsx",
+  "textStyleMenu.tsx",
   // the flow container itself and an overlay pinned to it, not to the canvas
   "DiagramCanvas.tsx",
   "ArrowDrawOverlay.tsx",
@@ -65,6 +66,9 @@ const NOT_CAPTURED = [
   // the image view (#279): a modal <dialog> in the top layer, mounted by the
   // editor's sheet beside the canvas column — never in the viewport subtree
   "ImageView.tsx",
+  // the text bar (#282): a `fixed` bar portalled to the body while a text is
+  // open — an export cannot start mid-typing, and it is never in the viewport
+  "TextBar.tsx",
 ];
 
 const sources = (dir: string): string[] =>

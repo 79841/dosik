@@ -52,7 +52,7 @@ describe("Flowchart names carry bold and italic as Markdown strings (#282)", () 
         styled(makeNode({ id: "a", label: "Pay now", shape: "rect" }), {
           label: { italic: true, spans: [{ from: 4, to: 7, bold: true }] },
         }),
-        // Mermaid's Markdown reader loses `*결제 **서비스**는*`, the bold against a particle
+        // Mermaid's Markdown reader loses an italic name with a bold word right before a particle
         styled(makeNode({ id: "k", label: "결제 서비스는", shape: "rect", y: 100 }), {
           label: { italic: true, spans: [{ from: 3, to: 6, bold: true }] },
         }),

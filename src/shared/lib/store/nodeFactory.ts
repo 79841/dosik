@@ -160,15 +160,42 @@ export const createShapeNode = (
   const isFragment = shape === "fragment";
   const isIcon = shape === "icon";
   const columns = shape === "entity" ? sanitizeEntityColumns(options.columns) : undefined;
-  // an entity is at least as big as its rows, like a class box
+  const data = withStyles(options.textStyles, {
+    label: options.label ?? "",
+    shape,
+    color:
+      options.color ?? (shape === "sticky" ? "amber" : shape === "anchor" ? "gray" : DEFAULT_COLOR),
+    ...(isFragment ? { fragmentKind: "alt" as const } : {}),
+    ...(isIcon ? { icon: options.icon ?? DEFAULT_ICON } : {}),
+    ...(!isIcon && options.icon && takesDecor(shape) ? { icon: options.icon } : {}),
+    ...(takesBadge(shape) && sanitizeBadge(options.badge)
+      ? { badge: sanitizeBadge(options.badge) }
+      : {}),
+    ...(takesDecor(shape) && sanitizeDescription(options.description)
+      ? { description: sanitizeDescription(options.description) }
+      : {}),
+    ...(shape === "image" && options.src ? { src: options.src } : {}),
+    ...(shape === "image" && isImageOriginal(options.original)
+      ? { original: options.original }
+      : {}),
+    ...(columns ? { columns } : {}),
+  });
+  // an entity is at least as big as its rows, measured once the styles are on
+  // them (#282); a class's members come later and its callers size it — but a
+  // class made with styles (a remembered name size) holds its name at that size
+  const styledClass = shape === "class" && data.textStyles !== undefined;
   const width =
     shape === "entity"
-      ? entityNodeWidth({ label: options.label ?? "", columns }, options.width ?? size.width)
-      : (options.width ?? size.width);
+      ? entityNodeWidth(data, options.width ?? size.width)
+      : styledClass
+        ? classNodeWidth(data, options.width ?? size.width)
+        : (options.width ?? size.width);
   const height =
     shape === "entity"
-      ? Math.max(options.height ?? 0, entityNodeHeight(columns))
-      : (options.height ?? size.height);
+      ? Math.max(options.height ?? 0, entityNodeHeight(data))
+      : styledClass
+        ? Math.max(options.height ?? size.height, classNodeHeight(data))
+        : (options.height ?? size.height);
   return {
     id: options.id ?? nanoid(8),
     type: "shape",
@@ -182,27 +209,7 @@ export const createShapeNode = (
     ...(isFragment ? { zIndex: FRAGMENT_DEFAULT_Z, style: BACKDROP_STYLE } : {}),
     // a frame (#170) goes further back still, and its title is its label
     ...(shape === "frame" ? { zIndex: FRAME_DEFAULT_Z, style: BACKDROP_STYLE } : {}),
-    data: withStyles(options.textStyles, {
-      label: options.label ?? "",
-      shape,
-      color:
-        options.color ??
-        (shape === "sticky" ? "amber" : shape === "anchor" ? "gray" : DEFAULT_COLOR),
-      ...(isFragment ? { fragmentKind: "alt" as const } : {}),
-      ...(isIcon ? { icon: options.icon ?? DEFAULT_ICON } : {}),
-      ...(!isIcon && options.icon && takesDecor(shape) ? { icon: options.icon } : {}),
-      ...(takesBadge(shape) && sanitizeBadge(options.badge)
-        ? { badge: sanitizeBadge(options.badge) }
-        : {}),
-      ...(takesDecor(shape) && sanitizeDescription(options.description)
-        ? { description: sanitizeDescription(options.description) }
-        : {}),
-      ...(shape === "image" && options.src ? { src: options.src } : {}),
-      ...(shape === "image" && isImageOriginal(options.original)
-        ? { original: options.original }
-        : {}),
-      ...(columns ? { columns } : {}),
-    }),
+    data,
   };
 };
 
@@ -234,79 +241,75 @@ export const normalizeNode = (
   // measurement, so a queued fit-on-open (#81) sees the size the content
   // floor below decides, not the one the file remembers
   const { zIndex: _dropZ, style: _dropStyle, measured: _dropMeasured, ...rest } = raw;
+  // styles are made sound for the texts kept, and go with the texts that go (#282)
+  const data = withStyles(raw.data.textStyles, {
+    label: raw.data.label ?? "",
+    shape,
+    // a colour the palette does not have would draw with no tokens at all
+    color: isOneOf(raw.data.color, PALETTE_COLORS) ? raw.data.color : fallback.color,
+    ...(activations ? { activations } : {}),
+    ...(destroyY !== null ? { destroyY } : {}),
+    // an unusable operator falls back to the default rather than rendering blank
+    ...(isFragment ? { fragmentKind: sanitizeFragmentKind(raw.data.fragmentKind) ?? "alt" } : {}),
+    ...(branches !== null ? { branches } : {}),
+    ...(stereotype ? { stereotype } : {}),
+    ...(isClass && raw.data.isAbstract === true ? { isAbstract: true } : {}),
+    ...(attributes ? { attributes } : {}),
+    ...(methods ? { methods } : {}),
+    // a group id travels as it is; a group left with one member is dropped
+    // across the diagram (dropLoneGroupIds), and an anchor is never a member (#171)
+    ...(typeof raw.data.groupId === "string" &&
+    raw.data.groupId !== "" &&
+    raw.data.groupId.length <= 64 &&
+    shape !== "anchor"
+      ? { groupId: raw.data.groupId }
+      : {}),
+    ...(columns ? { columns } : {}),
+    // an unknown id is kept (a newer build's icon renders as a placeholder,
+    // the file is not damaged); only a missing one gets the default
+    ...(isIcon
+      ? {
+          icon: typeof raw.data.icon === "string" && raw.data.icon ? raw.data.icon : DEFAULT_ICON,
+        }
+      : {}),
+    // a box keeps its icon, badge and description; other shapes never had
+    // them, and a value written by hand is cleaned like the bridge cleans it (#160)
+    ...(takesDecor(shape) && typeof raw.data.icon === "string" && raw.data.icon
+      ? { icon: raw.data.icon }
+      : {}),
+    ...(takesBadge(shape) && sanitizeBadge(raw.data.badge)
+      ? { badge: sanitizeBadge(raw.data.badge) }
+      : {}),
+    ...(takesDecor(shape) && sanitizeDescription(raw.data.description)
+      ? { description: sanitizeDescription(raw.data.description) }
+      : {}),
+    // a picture that is not a usable data URL is dropped, the node stays —
+    // it renders as an empty frame the user can see and delete (#8)
+    ...(shape === "image" && imageSrcError(raw.data.src) === null ? { src: raw.data.src } : {}),
+    // the file it came from: kept only as a picture's absolute path
+    ...(shape === "image" && isImageOriginal(raw.data.original)
+      ? { original: raw.data.original }
+      : {}),
+  });
   return {
     ...rest,
     type: "shape",
-    // content sets the floor for both axes; a stored size may only add to it
+    // content sets the floor for both axes — its texts at their sizes, so
+    // measured with the styles on; a stored size may only add to it
     width: isClass
-      ? classNodeWidth(
-          { label: raw.data.label ?? "", stereotype, attributes, methods },
-          raw.width ?? DEFAULT_NODE_SIZE.class.width,
-        )
+      ? classNodeWidth(data, raw.width ?? DEFAULT_NODE_SIZE.class.width)
       : isEntity
-        ? entityNodeWidth(
-            { label: raw.data.label ?? "", columns },
-            raw.width ?? DEFAULT_NODE_SIZE.entity.width,
-          )
+        ? entityNodeWidth(data, raw.width ?? DEFAULT_NODE_SIZE.entity.width)
         : (raw.width ?? DEFAULT_NODE_SIZE[shape].width),
     // a class box grows with its content; a stored height only ever adds to it
     height: isClass
-      ? Math.max(height, classNodeHeight({ stereotype, attributes, methods }))
+      ? Math.max(height, classNodeHeight(data))
       : isEntity
-        ? Math.max(height, entityNodeHeight(columns))
+        ? Math.max(height, entityNodeHeight(data))
         : height,
     ...(z !== null ? { zIndex: z } : shape === "frame" ? { zIndex: FRAME_DEFAULT_Z } : {}),
     // files carry no style — restore a backdrop's click-through wrapper
     ...(isBackdrop(shape) ? { style: BACKDROP_STYLE } : {}),
-    // styles are made sound for the texts kept, and go with the texts that go (#282)
-    data: withStyles(raw.data.textStyles, {
-      label: raw.data.label ?? "",
-      shape,
-      // a colour the palette does not have would draw with no tokens at all
-      color: isOneOf(raw.data.color, PALETTE_COLORS) ? raw.data.color : fallback.color,
-      ...(activations ? { activations } : {}),
-      ...(destroyY !== null ? { destroyY } : {}),
-      // an unusable operator falls back to the default rather than rendering blank
-      ...(isFragment ? { fragmentKind: sanitizeFragmentKind(raw.data.fragmentKind) ?? "alt" } : {}),
-      ...(branches !== null ? { branches } : {}),
-      ...(stereotype ? { stereotype } : {}),
-      ...(isClass && raw.data.isAbstract === true ? { isAbstract: true } : {}),
-      ...(attributes ? { attributes } : {}),
-      ...(methods ? { methods } : {}),
-      // a group id travels as it is; a group left with one member is dropped
-      // across the diagram (dropLoneGroupIds), and an anchor is never a member (#171)
-      ...(typeof raw.data.groupId === "string" &&
-      raw.data.groupId !== "" &&
-      raw.data.groupId.length <= 64 &&
-      shape !== "anchor"
-        ? { groupId: raw.data.groupId }
-        : {}),
-      ...(columns ? { columns } : {}),
-      // an unknown id is kept (a newer build's icon renders as a placeholder,
-      // the file is not damaged); only a missing one gets the default
-      ...(isIcon
-        ? {
-            icon: typeof raw.data.icon === "string" && raw.data.icon ? raw.data.icon : DEFAULT_ICON,
-          }
-        : {}),
-      // a box keeps its icon, badge and description; other shapes never had
-      // them, and a value written by hand is cleaned like the bridge cleans it (#160)
-      ...(takesDecor(shape) && typeof raw.data.icon === "string" && raw.data.icon
-        ? { icon: raw.data.icon }
-        : {}),
-      ...(takesBadge(shape) && sanitizeBadge(raw.data.badge)
-        ? { badge: sanitizeBadge(raw.data.badge) }
-        : {}),
-      ...(takesDecor(shape) && sanitizeDescription(raw.data.description)
-        ? { description: sanitizeDescription(raw.data.description) }
-        : {}),
-      // a picture that is not a usable data URL is dropped, the node stays —
-      // it renders as an empty frame the user can see and delete (#8)
-      ...(shape === "image" && imageSrcError(raw.data.src) === null ? { src: raw.data.src } : {}),
-      // the file it came from: kept only as a picture's absolute path
-      ...(shape === "image" && isImageOriginal(raw.data.original)
-        ? { original: raw.data.original }
-        : {}),
-    }),
+    data,
   };
 };

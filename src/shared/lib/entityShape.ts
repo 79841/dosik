@@ -1,6 +1,15 @@
 import { effectiveMarkerEnd } from "./edgeUtils";
+import { sliceRuns } from "./textLayout";
+import type { NodeTextStyles, TextRun, TextRunLine } from "./textStyle";
 import type { MarkerShape, ShapeNodeData } from "./types";
-import { MAX_CLASS_MEMBERS, sanitizeClassMembers, textWidth } from "./classShape";
+import {
+  cardName,
+  cardRunsWidth,
+  MAX_CLASS_MEMBERS,
+  rowRuns,
+  sanitizeClassMembers,
+  textWidth,
+} from "./classShape";
 
 /**
  * Columns are kept like a class box's members: one per line, line breaks
@@ -61,6 +70,25 @@ export const parseColumn = (line: string): Column => {
 };
 
 /**
+ * Where a column line's name, type and keys sit in it, as offsets — the words
+ * `parseColumn` reads, so a style laid over the line (#282) finds its letters.
+ */
+export const columnSpans = (
+  line: string,
+): { name: [number, number]; type: [number, number] | null } => {
+  const words = [...line.matchAll(/\S+/g)].map((m): [number, number] => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  const name = words.shift() ?? [0, 0];
+  const keyed = parseColumn(line).keys.length > 0;
+  if (keyed) words.pop();
+  const first = words[0];
+  const last = words[words.length - 1];
+  return { name, type: first && last ? [first[0], last[1]] : null };
+};
+
+/**
  * Width of the key gutter: the widest badge in this table (`PK,FK` needs more
  * than `PK`), never under ENTITY_KEY_W. One value per table so every name
  * starts in the same column.
@@ -73,29 +101,85 @@ export const entityKeyGutter = (columns: string[] | undefined): number => {
   return Math.max(ENTITY_KEY_W, Math.ceil(ENTITY_TEXT_PAD + widest + KEY_GAP));
 };
 
-export const entityNodeHeight = (columns: string[] | undefined): number => {
-  const count = columns?.length ?? 0;
-  return ENTITY_HEADER_H + (count > 0 ? ENTITY_ROWS_PAD * 2 + count * ENTITY_ROW_H : 0);
+/** what an entity card's layout reads — the store's data, or the drawing's props */
+type EntityData = Pick<ShapeNodeData, "columns"> & {
+  label?: string;
+  textStyles?: NodeTextStyles;
 };
 
-/** width that fits the name and every row; a user resize may only add to it */
-export const entityNodeWidth = (
-  data: Pick<ShapeNodeData, "label" | "columns">,
-  minimum: number,
-): number => {
-  const gutter = entityKeyGutter(data.columns);
-  const rows = (data.columns ?? []).map((line) => {
-    const { name, type } = parseColumn(line);
-    return (
-      gutter +
-      textWidth(name, ENTITY_COLUMN_FONT) +
-      (type ? NAME_TYPE_GAP + textWidth(type, ENTITY_COLUMN_FONT) : 0) +
-      ENTITY_TEXT_PAD
-    );
+/** one column row: its parts, the name's and the type's words as runs (#282) */
+export interface EntityRow {
+  column: Column;
+  name: TextRun[];
+  type: TextRun[];
+  /** the biggest letter of its name and type — the key is a fixed tag */
+  px: number;
+  top: number;
+  height: number;
+}
+
+export interface EntityLayout {
+  headerH: number;
+  name: TextRunLine;
+  rows: EntityRow[];
+  /** what the card needs for its content */
+  height: number;
+}
+
+/**
+ * An entity card's parts, top to bottom: the header band, then a row per
+ * column. A styled row (#282) is as tall as its biggest letter at the card's
+ * own row-to-text ratio, the header likewise — unstyled, every part is the
+ * size it always was.
+ */
+export const entityLayout = (data: EntityData): EntityLayout => {
+  const styles = data.textStyles;
+  const name = cardName(data.label ?? "", styles?.label, ENTITY_NAME_FONT);
+  const headerH = ENTITY_HEADER_H * (name.px / ENTITY_NAME_FONT);
+  const columns = data.columns ?? [];
+  const lines = rowRuns(columns, styles?.columns, ENTITY_COLUMN_FONT);
+  let y = headerH + ENTITY_ROWS_PAD;
+  const rows = columns.map((line, i): EntityRow => {
+    const runs = lines[i]?.runs ?? [];
+    const spans = columnSpans(line);
+    const nameRuns = sliceRuns(runs, ...spans.name);
+    const typeRuns = spans.type ? sliceRuns(runs, ...spans.type) : [];
+    const px = Math.max(...[...nameRuns, ...typeRuns].map((r) => r.px), 0) || ENTITY_COLUMN_FONT;
+    const height = ENTITY_ROW_H * (px / ENTITY_COLUMN_FONT);
+    const row = { column: parseColumn(line), name: nameRuns, type: typeRuns, px, top: y, height };
+    y += height;
+    return row;
   });
-  return Math.ceil(
-    Math.max(minimum, textWidth(data.label ?? "", ENTITY_NAME_FONT) + ENTITY_TEXT_PAD * 2, ...rows),
-  );
+  return { headerH, name, rows, height: rows.length > 0 ? y + ENTITY_ROWS_PAD : headerH };
+};
+
+export const entityNodeHeight = (data: EntityData): number => entityLayout(data).height;
+
+/** width that fits the name and every row; a user resize may only add to it */
+export const entityNodeWidth = (data: EntityData, minimum: number): number => {
+  const gutter = entityKeyGutter(data.columns);
+  const styles = data.textStyles;
+  const rows = styles?.columns
+    ? entityLayout(data).rows.map(
+        (row) =>
+          gutter +
+          cardRunsWidth(row.name) +
+          (row.type.length > 0 ? NAME_TYPE_GAP + cardRunsWidth(row.type) : 0) +
+          ENTITY_TEXT_PAD,
+      )
+    : (data.columns ?? []).map((line) => {
+        const { name, type } = parseColumn(line);
+        return (
+          gutter +
+          textWidth(name, ENTITY_COLUMN_FONT) +
+          (type ? NAME_TYPE_GAP + textWidth(type, ENTITY_COLUMN_FONT) : 0) +
+          ENTITY_TEXT_PAD
+        );
+      });
+  const name = styles?.label
+    ? cardRunsWidth(cardName(data.label ?? "", styles.label, ENTITY_NAME_FONT).runs)
+    : textWidth(data.label ?? "", ENTITY_NAME_FONT);
+  return Math.ceil(Math.max(minimum, name + ENTITY_TEXT_PAD * 2, ...rows));
 };
 
 /**

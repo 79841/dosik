@@ -26,13 +26,13 @@ describe("Entity — store and bridge (#5)", () => {
     ]);
     expect(result.errors).toEqual([]);
     expect(node("o").data.columns).toEqual(["id uuid PK", "customer_id uuid FK", "total numeric"]);
-    expect(node("o").height).toBe(entityNodeHeight(node("o").data.columns));
+    expect(node("o").height).toBe(entityNodeHeight(node("o").data));
   });
 
   it("changing columns with update_node grows the box to match", () => {
     ops([{ op: "add_node", node: { id: "o", label: "Order", shape: "entity", x: 0, y: 0 } }]);
     ops([{ op: "update_node", id: "o", set: { columns: ["a int", "b int", "c int", "d int"] } }]);
-    expect(node("o").height).toBe(entityNodeHeight(["a", "b", "c", "d"]));
+    expect(node("o").height).toBe(entityNodeHeight({ columns: ["a", "b", "c", "d"] }));
   });
 
   it("rejects columns on non-entity shapes", () => {
@@ -63,7 +63,7 @@ describe("Entity — store and bridge (#5)", () => {
     ops([{ op: "add_node", node: { id: "o", label: "Order", shape: "entity", x: 0, y: 0 } }]);
     useDiagramStore.getState().updateNodeData("o", { columns: ["id uuid PK", "", "  name text "] });
     expect(node("o").data.columns).toEqual(["id uuid PK", "name text"]);
-    expect(node("o").height).toBe(entityNodeHeight(["x", "y"]));
+    expect(node("o").height).toBe(entityNodeHeight({ columns: ["x", "y"] }));
   });
 
   it("reading from a file sanitizes columns and keeps the minimum size", () => {
@@ -80,7 +80,7 @@ describe("Entity — store and bridge (#5)", () => {
       null,
     );
     expect(node("o").data.columns).toEqual(["id int", "x y"]);
-    expect(node("o").height).toBe(entityNodeHeight(["a", "b"]));
+    expect(node("o").height).toBe(entityNodeHeight({ columns: ["a", "b"] }));
     expect(node("r").data.columns).toBeUndefined();
   });
 

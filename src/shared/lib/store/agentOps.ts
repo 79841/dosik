@@ -548,7 +548,7 @@ export const createApplyOps =
                   data.shape === "class"
                     ? Math.max(height ?? base.height ?? 0, classNodeHeight(data))
                     : data.shape === "entity"
-                      ? Math.max(height ?? base.height ?? 0, entityNodeHeight(data.columns))
+                      ? Math.max(height ?? base.height ?? 0, entityNodeHeight(data))
                       : (height ?? base.height),
                 ...(nextZ !== null ? { zIndex: nextZ } : {}),
                 // style follows the shape — a fragment turned into a box must

@@ -1,12 +1,15 @@
-import { ChevronRight } from "lucide-react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronRight } from "lucide-react";
+import { type KeyboardEvent, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const ITEM =
   "flex w-full items-center gap-3 rounded-md px-3 py-1.5 text-left text-[12px] font-medium transition-colors focus-visible:bg-hover disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent";
 
 /**
  * One item of a canvas right-click menu (#139, #281): its label and, on the
- * right, the shortcut that does the same.
+ * right, the shortcut that does the same. An item that can be ticked (#282 —
+ * Bold, a size) passes `checked` and its role: a tick column before the
+ * label, empty while unticked so the labels line up. `checked` with the plain
+ * `menuitem` role only keeps the column — an item among ticked ones.
  */
 export const MenuItem = ({
   onClick,
@@ -15,6 +18,9 @@ export const MenuItem = ({
   disabled,
   hint,
   keys,
+  checked,
+  role = "menuitem",
+  ref,
 }: {
   onClick: () => void;
   children: React.ReactNode;
@@ -24,15 +30,28 @@ export const MenuItem = ({
   hint?: string;
   /** that key as `aria-keyshortcuts` — the shown hint is not read out */
   keys?: string;
+  /** ticked or not — the item has a tick column */
+  checked?: boolean;
+  role?: "menuitem" | "menuitemcheckbox" | "menuitemradio";
+  ref?: Ref<HTMLButtonElement>;
 }) => (
+  // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-checked is set only for the menuitemcheckbox and menuitemradio roles
   <button
+    ref={ref}
     type="button"
-    role="menuitem"
+    role={role}
     onClick={onClick}
     disabled={disabled}
+    aria-checked={role === "menuitem" ? undefined : checked === true}
     aria-keyshortcuts={keys}
     className={`${ITEM} ${danger ? "text-danger hover:bg-danger/10" : "text-muted-strong hover:bg-hover"}`}
   >
+    {checked !== undefined ? (
+      // the tick sits 6px before the label, closer than the hint's gap
+      <span aria-hidden="true" className="-mr-1.5 flex w-3.5 shrink-0 text-ink">
+        {checked ? <Check size={13} strokeWidth={2.25} /> : null}
+      </span>
+    ) : null}
     <span className="min-w-0 flex-1 truncate">{children}</span>
     {hint ? (
       <span aria-hidden="true" className="shrink-0 text-muted">
@@ -44,6 +63,9 @@ export const MenuItem = ({
 
 const SUB_ITEMS = '[role^="menuitem"]:not(:disabled)';
 
+/** the submenu width the design draws for most — Add shape's, the export's */
+const SUB_WIDTH = "w-44";
+
 /** how long a submenu waits after the pointer leaves — time to cross over to it on a slant */
 const SUBMENU_CLOSE_DELAY = 300;
 
@@ -52,10 +74,21 @@ const SUBMENU_CLOSE_DELAY = 300;
  * on hover or a click, and from the keyboard with → (← or Escape go back to
  * the item). It opens to the right, or to the left where the window ends, and
  * moves up where it would run past the bottom. Leaving it closes it after a
- * moment, so the pointer may cut across the item below on its way. Its keys
- * stay inside it, so the menu around it does not walk them too.
+ * moment, so the pointer may cut across the item below on its way — not while
+ * the focus is in it (a px being typed, #282). Its keys stay inside it, so
+ * the menu around it does not walk them too; a submenu in it (Text › Size ›)
+ * walks its own.
  */
-export const MenuSubmenu = ({ label, children }: { label: string; children: React.ReactNode }) => {
+export const MenuSubmenu = ({
+  label,
+  width = SUB_WIDTH,
+  children,
+}: {
+  label: string;
+  /** the submenu's width classes, when the design draws it otherwise */
+  width?: string;
+  children: React.ReactNode;
+}) => {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState({ left: false, up: 0 });
   const trigger = useRef<HTMLButtonElement>(null);
@@ -88,7 +121,11 @@ export const MenuSubmenu = ({ label, children }: { label: string; children: Reac
     setOpen(false);
     setPlace({ left: false, up: 0 });
   };
-  const items = () => [...(sub.current?.querySelectorAll<HTMLElement>(SUB_ITEMS) ?? [])];
+  // its own items — not those of a submenu open inside it
+  const items = () =>
+    [...(sub.current?.querySelectorAll<HTMLElement>(SUB_ITEMS) ?? [])].filter(
+      (el) => el.closest('[role="menu"]') === sub.current,
+    );
   /** opens it — from the keyboard its first item takes the focus, from the mouse nothing moves */
   const enter = (fromKeyboard: boolean) => {
     clearClose();
@@ -117,6 +154,7 @@ export const MenuSubmenu = ({ label, children }: { label: string; children: Reac
       onMouseEnter={() => enter(false)}
       onMouseLeave={() => {
         clearClose();
+        if (sub.current?.contains(document.activeElement)) return;
         closing.current = setTimeout(close, SUBMENU_CLOSE_DELAY);
       }}
     >
@@ -155,7 +193,7 @@ export const MenuSubmenu = ({ label, children }: { label: string; children: Reac
             ref={sub}
             role="menu"
             aria-label={label}
-            className="w-44 rounded-lg bg-surface p-1.5 shadow-popover ring-1 ring-line"
+            className={`${width} rounded-lg bg-surface p-1.5 shadow-popover ring-1 ring-line`}
             onKeyDown={onSubKeyDown}
           >
             {children}

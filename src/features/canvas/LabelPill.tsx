@@ -2,12 +2,23 @@ import { useRef } from "react";
 
 import { useCommitDrafts } from "../../shared/lib/commitDrafts";
 import type { Point } from "../../shared/lib/edgeGeometry";
+import { PILL } from "../../shared/lib/labelPill";
 import { THEME_CANVAS_BG } from "../../shared/lib/palette";
+import { sizePx, type TextStyle } from "../../shared/lib/textStyle";
 import { PLAIN_TEXT } from "../../shared/ui/plainText";
+import { RichText } from "./RichText";
+
+/** the label's whole size, where it differs from the pill's own 11px (#282) */
+const sizeStyle = (style: TextStyle | undefined) => {
+  const px = sizePx(style?.size, PILL.fontSize);
+  return px === PILL.fontSize ? undefined : { fontSize: px };
+};
 
 export interface LabelPillProps {
   point: Point;
   text: string;
+  /** the label's sizes and bold / italic / strikethrough (#282) */
+  style?: TextStyle;
   color: string;
   editing: boolean;
   draggable?: boolean;
@@ -25,10 +36,11 @@ export interface LabelPillProps {
  */
 const LabelEditor = ({
   text,
+  style,
   color,
   onCommitText,
   onWriteText,
-}: Pick<LabelPillProps, "text" | "color" | "onCommitText" | "onWriteText">) => {
+}: Pick<LabelPillProps, "text" | "style" | "color" | "onCommitText" | "onWriteText">) => {
   const ref = useRef<HTMLInputElement>(null);
   useCommitDrafts(true, () => {
     if (ref.current) onWriteText(ref.current.value);
@@ -40,7 +52,7 @@ const LabelEditor = ({
       autoFocus
       defaultValue={text}
       className="w-28 rounded border border-frame-dash bg-surface px-[5px] text-center text-[11px] font-medium outline-none"
-      style={{ color }}
+      style={{ color, ...sizeStyle(style) }}
       onBlur={(e) => onCommitText(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -64,6 +76,7 @@ const LabelEditor = ({
 export const LabelPill = ({
   point,
   text,
+  style,
   color,
   editing,
   draggable,
@@ -89,6 +102,7 @@ export const LabelPill = ({
     {editing ? (
       <LabelEditor
         text={text}
+        style={style}
         color={color}
         onCommitText={onCommitText}
         onWriteText={onWriteText}
@@ -97,9 +111,9 @@ export const LabelPill = ({
       <div
         // a canvas-coloured patch cuts the line under the label — no box (#210 D7)
         className={`rounded-[2px] px-[5px] text-[11px] font-medium ${draggable ? "cursor-move" : ""}`}
-        style={{ color, backgroundColor: THEME_CANVAS_BG }}
+        style={{ color, backgroundColor: THEME_CANVAS_BG, ...sizeStyle(style) }}
       >
-        {text}
+        <RichText text={text} style={style} m={PILL.fontSize} />
       </div>
     )}
   </div>

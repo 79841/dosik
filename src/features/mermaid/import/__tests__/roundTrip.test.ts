@@ -289,6 +289,27 @@ describe("Pasting exported Mermaid back gives the same text styles (#282)", () =
   const styles = (nodes: DiagramNode[]) =>
     Object.fromEntries(nodes.map((n) => [n.data.label, drawn(n)]));
 
+  it("flowchart — a coloured frame keeps its colour", async () => {
+    const { before, after } = await roundTrip([
+      { op: "add_node", node: { id: "a", label: "Api", shape: "rect", x: 0, y: 0 } },
+      {
+        op: "add_node",
+        node: {
+          id: "f",
+          label: "Edge",
+          shape: "frame",
+          color: "teal",
+          x: -40,
+          y: -40,
+          width: 300,
+          height: 300,
+        },
+      },
+    ]);
+    expect(after.nodes.find((n) => n.label === "Edge")?.color).toBe("teal");
+    expect(after).toEqual(before);
+  });
+
   it("flowchart — a bold word, an italic name, sized names and a bold frame title", async () => {
     const doc = docOf([
       { op: "add_node", node: { id: "p", label: "Payments service", shape: "rect", x: 0, y: 0 } },

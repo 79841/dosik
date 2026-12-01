@@ -239,3 +239,81 @@ export const wrapRuns = (lines: TextRunLine[], maxWidth: number): TextRunLine[] 
   }
   return out;
 };
+
+// ── styled runs (#282) ────────────────────────────────────────────────────────
+
+/** a run of letters that share their marks, drawn at its own size */
+const sameMarks = (a: TextRun, b: TextRun): boolean =>
+  a.px === b.px && a.bold === b.bold && a.italic === b.italic && a.strike === b.strike;
+
+/** the width of styled runs, each letter at its run's size */
+export const runsWidth = (runs: TextRun[]): number => {
+  let w = 0;
+  for (const run of runs) w += textWidth(run.text, run.px);
+  return w;
+};
+
+/** the words a line of runs holds */
+export const runsText = (runs: TextRun[]): string => runs.map((r) => r.text).join("");
+
+/** the runs between `from` and `to`, offsets in their words (UTF-16), each keeping its marks */
+export const sliceRuns = (runs: TextRun[], from: number, to: number): TextRun[] => {
+  const out: TextRun[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const start = Math.max(from, at);
+    const end = Math.min(to, at + run.text.length);
+    if (start < end) out.push({ ...run, text: run.text.slice(start - at, end - at) });
+    at += run.text.length;
+  }
+  return out;
+};
+
+/**
+ * A text's lines run together on one line, each break drawn as a space at the
+ * whole text's size `px` — how a line label or a one-line title shows a line
+ * break. The line is as tall as its biggest letter.
+ */
+export const joinLines = (lines: TextRunLine[], px: number): TextRunLine => {
+  const runs: TextRun[] = [];
+  const push = (run: TextRun) => {
+    const last = runs[runs.length - 1];
+    if (last && sameMarks(last, run)) last.text += run.text;
+    else runs.push({ ...run });
+  };
+  lines.forEach((line, i) => {
+    if (i > 0) push({ text: " ", px, bold: false, italic: false, strike: false });
+    for (const run of line.runs) push(run);
+  });
+  if (runs.length === 0) return { runs, px };
+  return { runs, px: Math.max(...runs.map((r) => r.px)) };
+};
+
+/** whether every letter is unmarked at `px` — a style that only sets the whole text's size */
+export const plainAt = (lines: TextRunLine[], px: number): boolean =>
+  lines.every((line) => line.runs.every((r) => r.px === px && !r.bold && !r.italic && !r.strike));
+
+/**
+ * `ellipsize` for one styled line: cut where the next letter and an ellipsis
+ * at the whole text's size `px` would no longer fit. The runs as they were when
+ * all of them fit.
+ */
+export const ellipsizeRuns = (runs: TextRun[], maxWidth: number, px: number): TextRun[] => {
+  if (runsWidth(runs) <= maxWidth) return runs;
+  const ellipsis: TextRun = { text: "…", px, bold: false, italic: false, strike: false };
+  const room = maxWidth - textWidth(ellipsis.text, px);
+  const out: TextRun[] = [];
+  let w = 0;
+  cut: for (const run of runs) {
+    for (const ch of graphemes(run.text)) {
+      const step = clusterAdvance(ch) * run.px;
+      if (w + step > room) break cut;
+      w += step;
+      const last = out[out.length - 1];
+      if (last && sameMarks(last, run)) last.text += ch;
+      else out.push({ ...run, text: ch });
+    }
+  }
+  out.push(ellipsis);
+  return out;
+};

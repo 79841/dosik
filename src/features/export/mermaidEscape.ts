@@ -206,8 +206,9 @@ const misreadInside = (
  *
  * A mark that holds the other is written with `_` when it starts and ends
  * beside a space or punctuation: Mermaid's Markdown reader (marked) counts
- * the `*` runs inside a `*` mark and loses `*결제 **서비스**는*` — the inner
- * `**` against a letter on one side only — but reads `_결제 **서비스**는_`.
+ * the `*` runs inside a `*` mark and loses `*pay **service**s*` — the inner
+ * `**` against a letter on one side only, as a Korean particle after a word
+ * puts it — but reads `_pay **service**s_`.
  */
 const markdownLine = (letters: Letter[]): { text: string; lost: boolean } => {
   settleSpaces(letters);

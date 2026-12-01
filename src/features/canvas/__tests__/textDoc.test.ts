@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { docToText, textOffsetToPos, textToDoc } from "../textDoc";
+import { docToStyle, docToText, textOffsetToPos, textToDoc } from "../textDoc";
 
 describe("textDoc — a shape's text as an editor document, one block per line", () => {
   it("round-trips plain text, line breaks and empty lines", () => {
@@ -34,5 +34,37 @@ describe("textDoc — a shape's text as an editor document, one block per line",
   it("an offset counts UTF-16 units, as the stored string does", () => {
     const doc = textToDoc("🙂a");
     expect(textOffsetToPos(doc, 2)).toBe(3);
+  });
+});
+
+describe("textDoc with styles — marks for bold, italic, strikethrough and size (#282)", () => {
+  const roundTrip = (text: string, style: Parameters<typeof textToDoc>[1]) => {
+    const doc = textToDoc(text, style, 12);
+    return { text: docToText(doc), style: docToStyle(doc, style) };
+  };
+
+  it("no style is plain text, and comes back as no style", () => {
+    expect(roundTrip("Payments", undefined)).toEqual({ text: "Payments", style: undefined });
+  });
+
+  it("words keep their marks across lines and in Korean", () => {
+    const style = {
+      spans: [
+        { from: 0, to: 2, bold: true },
+        { from: 3, to: 7, italic: true, size: "XL" as const },
+      ],
+    };
+    expect(roundTrip("결제\n서비스 ok", style)).toEqual({ text: "결제\n서비스 ok", style });
+  });
+
+  it("the whole text's marks stay the whole text's, even across a line break", () => {
+    const style = { bold: true, size: 20 };
+    expect(roundTrip("ab\ncd", style)).toEqual({ text: "ab\ncd", style });
+  });
+
+  it("a size mark carries the px it is drawn at", () => {
+    const doc = textToDoc("ab", { size: "L" }, 12);
+    const marks = doc.firstChild?.firstChild?.marks ?? [];
+    expect(marks.map((m) => [m.type.name, m.attrs.size, m.attrs.px])).toEqual([["size", "L", 16]]);
   });
 });

@@ -269,11 +269,12 @@ describe("editing from the shape context menu (#159)", () => {
     openOn("a");
     render(<NodeContextMenu />);
     const items = screen.getAllByRole("menuitem").map((b) => b.textContent);
-    // the shape's texts first (#281), then the order and delete
-    expect(items.slice(0, 6)).toEqual([
+    // the shape's texts first (#281) and their styles (#282), then the order and delete
+    expect(items.slice(0, 7)).toEqual([
       "Edit text↵",
       "Add description",
       "Add badge",
+      "Text",
       "Bring to front",
       "Send to back",
       "Delete",

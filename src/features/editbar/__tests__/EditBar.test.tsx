@@ -495,7 +495,7 @@ describe("editing box decorations (#160)", () => {
     expect(useDiagramStore.getState().past.length).toBe(past);
   });
 
-  it("a box, a frame and a class have no text fields — their texts are typed on the canvas (#281)", () => {
+  it("a box, a frame and a class have no text fields — their texts are typed on the canvas (#281); Text only styles them (#282)", () => {
     useDiagramStore.getState().loadDoc({ version: 1, title: "T", nodes: [], edges: [] }, null);
     useDiagramStore.getState().applyOps([
       { op: "add_node", node: { id: "b", label: "B", x: 0, y: 0 } },
@@ -510,7 +510,12 @@ describe("editing box decorations (#160)", () => {
         }));
       });
       const view = renderBar();
-      expect(screen.queryByRole("button", { name: "Text" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Text" }));
+      const text = screen.getByRole("dialog", { name: "Text" });
+      // its only fields are sizes in px — never the words themselves
+      for (const field of within(text).queryAllByRole("textbox")) {
+        expect(field.getAttribute("aria-label")).toMatch(/ size in px$/);
+      }
       expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Fields" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Members" })).toBeNull();
@@ -534,11 +539,16 @@ describe("when a frame is selected (#170 D8)", () => {
       nodes: s.nodes.map((n) => ({ ...n, selected: ids.includes(n.id) })),
     }));
 
-  it("has Color but no Shape — and no Text: its title and badge are typed on the canvas (#281)", () => {
+  it("has Color but no Shape — its title and badge are typed on the canvas (#281), Text styles the title (#282)", () => {
     pick(["f"]);
     renderBar();
     expect(screen.getByRole("button", { name: "Color" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Text" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Text" }));
+    expect(
+      within(screen.getByRole("dialog", { name: "Text" }))
+        .getAllByRole("group")
+        .map((g) => g.getAttribute("aria-label")),
+    ).toEqual(["Name", "Name size"]);
     expect(screen.queryByRole("button", { name: "Shape" })).not.toBeInTheDocument();
   });
 });

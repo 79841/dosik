@@ -3,15 +3,16 @@ import { useEffect, useRef } from "react";
 import { PALETTE_COLORS, swatchStyle } from "../../shared/lib/palette";
 import { useDiagramStore } from "../../shared/lib/store";
 import { canGroup, canUngroup } from "../../shared/lib/store/groups";
-import type { PaletteColor } from "../../shared/lib/types";
+import type { DiagramNode, PaletteColor } from "../../shared/lib/types";
 import { useMenuKeys } from "../../shared/lib/useMenuKeys";
 import { usePopupPosition } from "../../shared/lib/usePopupPosition";
 import { useOutsideDismiss } from "../../shared/lib/useOutsideDismiss";
 import { hasExportableSelection } from "../export/selection";
 import { pickedShapes } from "../inspector/useSelectionEditing";
+import { nodeTexts } from "../inspector/wholeTextStyles";
 import { type NodeMenuState, useCanvasUiStore } from "./canvasUiStore";
 import { ExportSelectionItems } from "./ExportSelectionItems";
-import { MenuItem } from "./menuParts";
+import { MenuItem, MenuSubmenu } from "./menuParts";
 import {
   addableTextParts,
   isListPart,
@@ -22,22 +23,30 @@ import {
   textPartValue,
 } from "./nodeTextParts";
 import { openImageView, soleImage } from "./openImageView";
+import { TextStyleItems } from "./textStyleMenu";
 
 /** the ids the edit items act on — the same pick the edit bar makes */
 const pickedIds = () => pickedShapes(useDiagramStore.getState().nodes).map((n) => n.id);
 
+/** the store's nodes while a menu is open — a closed menu holds this one, unchanging */
+const NO_NODES: DiagramNode[] = [];
+
 /**
  * The menu of one text in a shape — its description, badge, stereotype or a
  * row (#281): open it for typing, or take it away. A row goes alone; the rest
- * of its compartment stays.
+ * of its compartment stays. Between the two, Size ›, Bold, Italic and
+ * Strikethrough for all of the text (#282) — all of a compartment's rows, and
+ * none for a badge or a stereotype, fixed tags (E1).
  */
 const TextMenuItems = ({
   menu,
   part,
+  node,
   close,
 }: {
   menu: NodeMenuState;
   part: NodeTextPart;
+  node: Pick<DiagramNode, "id" | "data">;
   close: () => void;
 }) => {
   const noun = TEXT_NOUN[part];
@@ -63,11 +72,18 @@ const TextMenuItems = ({
     }
     close();
   };
+  const styled = part === "badge" || part === "stereotype" ? [] : nodeTexts(node, [part]);
   return (
     <>
       {/* no ↵ here: Enter on a selected shape opens its name, not this text */}
       <MenuItem onClick={edit}>Edit {noun}</MenuItem>
       <div className="my-1 h-px bg-line" />
+      {styled.length > 0 ? (
+        <>
+          <TextStyleItems texts={styled} close={close} />
+          <div className="my-1 h-px bg-line" />
+        </>
+      ) : null}
       <MenuItem danger onClick={remove}>
         Remove {noun}
       </MenuItem>
@@ -112,6 +128,8 @@ export const NodeContextMenu = () => {
   const clicked = useDiagramStore((s) =>
     menu === null ? undefined : s.nodes.find((n) => n.id === menu.nodeId)?.data,
   );
+  // the picked shapes' names, for Text › (#282)
+  const nodes = useDiagramStore((s) => (menu === null ? NO_NODES : s.nodes));
   // a menu opened on one of the shape's texts is that text's, while the text is there
   const textPart =
     menu?.textPart && clicked && nodeTextParts(clicked).includes(menu.textPart)
@@ -172,7 +190,12 @@ export const NodeContextMenu = () => {
         style={position}
         onKeyDown={onKeyDown}
       >
-        <TextMenuItems menu={shown} part={textPart} close={close} />
+        <TextMenuItems
+          menu={shown}
+          part={textPart}
+          node={{ id: shown.nodeId, data: clicked! }}
+          close={close}
+        />
       </div>
     );
   }
@@ -187,17 +210,29 @@ export const NodeContextMenu = () => {
   // a menu opened from the keyboard over several shapes names none of them:
   // whose text Edit or Add would open is not for the menu to guess
   const oneShape = !shown.fromKeyboard || pickedIds().length <= 1;
+  const ownText = oneShape && clicked !== undefined && nodeTextParts(clicked).includes("label");
+  // Text › styles every picked shape's name, whichever was clicked (#282)
+  const names = pickedShapes(nodes).flatMap((n) => nodeTexts(n, ["label"]));
   const textItems =
-    oneShape && clicked && nodeTextParts(clicked).includes("label") ? (
+    ownText || names.length > 0 ? (
       <>
-        <MenuItem onClick={() => openText("label", false)} hint="↵" keys="Enter">
-          Edit text
-        </MenuItem>
-        {addableTextParts(clicked).map(({ part, enabled }) => (
-          <MenuItem key={part} disabled={!enabled} onClick={() => openText(part, true)}>
-            Add {TEXT_NOUN[part]}
-          </MenuItem>
-        ))}
+        {ownText ? (
+          <>
+            <MenuItem onClick={() => openText("label", false)} hint="↵" keys="Enter">
+              Edit text
+            </MenuItem>
+            {addableTextParts(clicked).map(({ part, enabled }) => (
+              <MenuItem key={part} disabled={!enabled} onClick={() => openText(part, true)}>
+                Add {TEXT_NOUN[part]}
+              </MenuItem>
+            ))}
+          </>
+        ) : null}
+        {names.length > 0 ? (
+          <MenuSubmenu label="Text" width="w-43">
+            <TextStyleItems texts={names} close={close} />
+          </MenuSubmenu>
+        ) : null}
         <div className="my-1 h-px bg-line" />
       </>
     ) : null;

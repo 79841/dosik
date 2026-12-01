@@ -4,19 +4,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { isSequenceMessage, nodeBounds } from "../../shared/lib/edgeUtils";
 import type { Point } from "../../shared/lib/edgeGeometry";
 import { IconGlyph } from "../../shared/lib/icons";
-import { PILL, pillSize } from "../../shared/lib/labelPill";
+import { PILL, pillSize, pillText } from "../../shared/lib/labelPill";
 import { DECOR } from "../../shared/lib/nodeDecor";
 import {
   badgeBox,
   type DecorLayout,
   frameBadgeLayout,
+  frameTitleBand,
   labelBox,
   type LabelLayout,
+  labelLineHeights,
   nodeDecorLayout,
   nodeLabelLayout,
   type StepLayout,
   type TagLayout,
 } from "../../shared/lib/nodeLayout";
+import type { TextStyle } from "../../shared/lib/textStyle";
 import {
   COLOR_TOKENS,
   type ColorToken,
@@ -48,6 +51,7 @@ import { IconNodeSvg } from "../canvas/IconNodeSvg";
 import { FrameSvg } from "../canvas/FrameSvg";
 import { FragmentSvg, LifelineSvg } from "../canvas/SequenceSvg";
 import { ShapeSvg } from "../canvas/ShapeSvg";
+import { SvgRuns } from "../canvas/SvgRuns";
 import { hashOf, mergeThemes } from "./adaptiveTheme";
 
 /**
@@ -125,26 +129,39 @@ const Cut = ({
 
 // ---------------------------------------------------------------- nodes
 
-const Lines = ({
-  lines,
-  x,
-  centerY,
-  anchor,
-  fontSize,
-  fontWeight,
-  lineHeight,
-  fill,
-}: {
-  lines: string[];
-  x: number;
-  centerY: number;
-  anchor: "start" | "middle";
-  fontSize: number;
-  fontWeight: number;
-  lineHeight: number;
-  fill: string;
-}) => {
+/** where a line's words sit below its centre — `0.35em` of its biggest letter */
+const BASELINE = 0.35;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+const Lines = ({ label, fill }: { label: LabelLayout; fill: string }) => {
+  const { lines, x, centerY, anchor, fontSize, fontWeight, lineHeight, runs } = label;
   if (lines.length === 0) return null;
+  if (runs) {
+    // a styled text (#282): each line as tall as its biggest letter, its runs as tspans
+    const heights = labelLineHeights(label);
+    let top = centerY - heights.reduce((sum, h) => sum + h, 0) / 2;
+    return (
+      <text
+        textAnchor={anchor}
+        fontSize={fontSize}
+        fontWeight={fontWeight}
+        fill={fill}
+        xmlSpace="preserve"
+      >
+        {runs.map((line, i) => {
+          const h = heights[i] ?? lineHeight;
+          const y = top + h / 2;
+          top += h;
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: lines are positional
+            <tspan key={i} x={x} y={y} dy={round2(BASELINE * line.px)}>
+              <SvgRuns runs={line.runs} px={fontSize} />
+            </tspan>
+          );
+        })}
+      </text>
+    );
+  }
   const top = centerY - (lines.length * lineHeight) / 2;
   return (
     <text textAnchor={anchor} fontSize={fontSize} fontWeight={fontWeight} fill={fill}>
@@ -182,30 +199,10 @@ const NodeDecor = ({
         strokePx={DECOR.iconStrokePx}
       />
     ) : null}
-    {decor.label ? (
-      <Lines
-        lines={decor.label.lines}
-        x={decor.label.x}
-        centerY={decor.label.centerY}
-        anchor={decor.label.anchor}
-        fontSize={decor.label.fontSize}
-        fontWeight={decor.label.fontWeight}
-        lineHeight={decor.label.lineHeight}
-        fill={token.text}
-      />
-    ) : null}
+    {decor.label ? <Lines label={decor.label} fill={token.text} /> : null}
     {decor.description ? (
       <g opacity={DECOR.descriptionOpacity}>
-        <Lines
-          lines={decor.description.lines}
-          x={decor.description.x}
-          centerY={decor.description.centerY}
-          anchor={decor.description.anchor}
-          fontSize={decor.description.fontSize}
-          fontWeight={decor.description.fontWeight}
-          lineHeight={decor.description.lineHeight}
-          fill={token.text}
-        />
+        <Lines label={decor.description} fill={token.text} />
       </g>
     ) : null}
     {decor.badge ? <Badge badge={decor.badge} token={token} surface={surface} cut={cut} /> : null}
@@ -268,14 +265,18 @@ export const Badge = ({
     </g>
   );
 
-/** the patch a frame's title sits on, over its dashed border (#210 D10) */
+/**
+ * The patch a frame's title sits on, over its dashed border (#210 D10) — as
+ * tall as the title's whole size asks, centred on the border (#274 D6).
+ */
 const titlePatch = (label: LabelLayout): MaskArea => {
   const box = labelBox(label);
+  const height = frameTitleBand(label.fontSize);
   return {
     x: box.x - BORDER_TITLE.padX,
-    y: -BORDER_TITLE.height / 2,
+    y: -height / 2,
     width: box.width + BORDER_TITLE.padX * 2,
-    height: BORDER_TITLE.height,
+    height,
   };
 };
 
@@ -309,16 +310,7 @@ const NodeLabel = ({
   return (
     <>
       {patch ? <rect {...titlePatch(label)} fill={patch} /> : null}
-      <Lines
-        lines={label.lines}
-        x={label.x}
-        centerY={label.centerY}
-        anchor={label.anchor}
-        fontSize={label.fontSize}
-        fontWeight={label.fontWeight}
-        lineHeight={label.lineHeight}
-        fill={color}
-      />
+      <Lines label={label} fill={color} />
     </>
   );
 };
@@ -380,6 +372,7 @@ const NodeView = ({
         isAbstract={node.data.isAbstract}
         attributes={node.data.attributes}
         methods={node.data.methods}
+        textStyles={node.data.textStyles}
       />
     );
   } else if (shape === "frame") {
@@ -423,6 +416,7 @@ const NodeView = ({
         muted={colors.surface.inkMuted}
         name={node.data.label}
         columns={node.data.columns}
+        textStyles={node.data.textStyles}
       />
     );
   } else if (shape === "image") {
@@ -518,15 +512,29 @@ interface PlacedEdge {
 
 const labelSlots = (edge: DiagramEdge, layout: EdgeLayout) =>
   [
-    { text: edge.data?.label, point: layout.labelPoints.center },
-    { text: edge.data?.labelStart, point: layout.labelPoints.start },
-    { text: edge.data?.labelEnd, point: layout.labelPoints.end },
-  ].filter((slot): slot is { text: string; point: Point } => Boolean(slot.text));
+    {
+      text: edge.data?.label,
+      point: layout.labelPoints.center,
+      style: edge.data?.textStyles?.label,
+    },
+    {
+      text: edge.data?.labelStart,
+      point: layout.labelPoints.start,
+      style: edge.data?.textStyles?.labelStart,
+    },
+    {
+      text: edge.data?.labelEnd,
+      point: layout.labelPoints.end,
+      style: edge.data?.textStyles?.labelEnd,
+    },
+  ].filter((slot): slot is { text: string; point: Point; style: TextStyle | undefined } =>
+    Boolean(slot.text),
+  );
 
-/** each label with the box its patch covers — or, on no background, its hole */
+/** each label with the box its patch covers (on no background, its hole), at its sizes (#282) */
 const labelPills = (edge: DiagramEdge, layout: EdgeLayout) =>
   labelSlots(edge, layout).map((slot) => {
-    const { width, height } = pillSize(slot.text);
+    const { width, height } = pillSize(slot.text, slot.style);
     return { ...slot, x: slot.point.x - width / 2, y: slot.point.y - height / 2, width, height };
   });
 
@@ -649,6 +657,34 @@ const EdgePath = ({
   );
 };
 
+/**
+ * A label's words on its patch — a styled one's runs as tspans, its line
+ * centred by its biggest letter (#282).
+ */
+const PillWords = ({
+  pill,
+  fill,
+}: {
+  pill: { text: string; point: Point; style: TextStyle | undefined };
+  fill: string;
+}) => {
+  const set = pillText(pill.text, pill.style);
+  return (
+    <text
+      x={pill.point.x}
+      y={pill.point.y}
+      dy={pill.style ? round2(BASELINE * set.px) : "0.35em"}
+      textAnchor="middle"
+      fontSize={set.fontSize}
+      fontWeight={PILL.fontWeight}
+      fill={fill}
+      xmlSpace={set.runs ? "preserve" : undefined}
+    >
+      {set.runs ? <SvgRuns runs={set.runs} px={set.fontSize} /> : pill.text}
+    </text>
+  );
+};
+
 const EdgeLabels = ({
   placed,
   colors,
@@ -679,17 +715,7 @@ const EdgeLabels = ({
               fill={colors.surface.canvasBg}
             />
           )}
-          <text
-            x={pill.point.x}
-            y={pill.point.y}
-            dy="0.35em"
-            textAnchor="middle"
-            fontSize={PILL.fontSize}
-            fontWeight={PILL.fontWeight}
-            fill={labelColor}
-          >
-            {pill.text}
-          </text>
+          <PillWords pill={pill} fill={labelColor} />
         </g>
       ))}
     </g>

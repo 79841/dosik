@@ -172,12 +172,15 @@ export const fromFlowchart = (db: FlowDb, code: string): Omit<ImportPlan, "kind"
     const title = labelOf(s.title, s.labelType);
     // a `style` line naming the subgraph leaves a vertex of that id behind
     const styles = vertexOf.get(s.id)?.styles ?? [];
+    // the export writes a frame's colour on that line too
+    const color: PaletteColor | null = paletteFromStyles(styles);
     ops.push({
       op: "add_node",
       node: {
         id,
         label: title.text || s.id,
         shape: "frame",
+        ...(color ? { color } : {}),
         ...nameStyles(title, "frame", styles),
         x: 0,
         y: 0,

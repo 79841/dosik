@@ -8,10 +8,12 @@ import {
   normalizeTextStyle,
   setWholeMarks,
   sizePx,
+  styleOfLetters,
   stepDown,
   stepOf,
   stepUp,
   textKind,
+  textLetters,
   textRuns,
   textStyleErrors,
 } from "../textStyle";
@@ -286,5 +288,22 @@ describe("textStyleErrors — what the bridge refuses", () => {
     expect(textStyleErrors({ size: 200 }, "t")).toEqual([
       "t.size must be S, M, L, XL or a number 8–96",
     ]);
+  });
+});
+
+describe("letters — the editor's view of a style", () => {
+  it("round-trips through letters", () => {
+    const style = { size: "L" as const, spans: [{ from: 2, to: 4, bold: true }] };
+    const letters = textLetters("abcdef", style);
+    expect(letters[2]).toEqual({ bold: true, italic: false, strike: false, size: "L" });
+    expect(styleOfLetters("abcdef", letters, style)).toEqual(style);
+  });
+
+  it("an emptied text keeps the whole marks it had", () => {
+    expect(styleOfLetters("", [], { size: "XL", spans: [{ from: 0, to: 1, bold: true }] })).toEqual(
+      {
+        size: "XL",
+      },
+    );
   });
 });

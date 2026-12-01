@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { advance, ellipsize, textWidth, wrapRuns, wrapText } from "../textLayout";
+import {
+  advance,
+  ellipsize,
+  ellipsizeRuns,
+  joinLines,
+  plainAt,
+  runsText,
+  runsWidth,
+  sliceRuns,
+  textWidth,
+  wrapRuns,
+  wrapText,
+} from "../textLayout";
 import { textRuns } from "../textStyle";
 
 /**
@@ -110,5 +122,68 @@ describe("wrapRuns — styled lines broken like wrapText, each letter at its own
       [["abc", true, true]],
       [["def", true, false]],
     ]);
+  });
+});
+
+describe("styled runs — the helpers every drawing of a styled text shares (#282)", () => {
+  const run = (
+    text: string,
+    px = 12,
+    marks: Partial<Record<"bold" | "italic" | "strike", boolean>> = {},
+  ) => ({
+    text,
+    px,
+    bold: false,
+    italic: false,
+    strike: false,
+    ...marks,
+  });
+
+  it("runsWidth measures each run at its own size", () => {
+    expect(runsWidth([run("ab", 10), run("cd", 20)])).toBeCloseTo(
+      textWidth("ab", 10) + textWidth("cd", 20),
+    );
+    expect(runsWidth([])).toBe(0);
+  });
+
+  it("runsText is the runs' words", () => {
+    expect(runsText([run("Charges "), run("cards", 22)])).toBe("Charges cards");
+  });
+
+  it("sliceRuns cuts runs by offsets in their words, keeping each run's marks", () => {
+    const runs = [run("ab"), run("cde", 20, { bold: true }), run("f")];
+    expect(sliceRuns(runs, 1, 4)).toEqual([run("b"), run("cd", 20, { bold: true })]);
+    expect(sliceRuns(runs, 0, 6)).toEqual(runs);
+    expect(sliceRuns(runs, 3, 3)).toEqual([]);
+  });
+
+  it("joinLines runs a text's lines together, a break drawn as a space at the whole size", () => {
+    const line = joinLines(textRuns("ab\ncd", { spans: [{ from: 3, to: 5, size: "XL" }] }, 11), 11);
+    expect(line.runs.map((r) => [r.text, r.px])).toEqual([
+      ["ab ", 11],
+      ["cd", 22],
+    ]);
+    expect(line.px).toBe(22);
+    expect(joinLines(textRuns("", undefined, 11), 13)).toEqual({ runs: [], px: 13 });
+  });
+
+  it("plainAt: every letter unmarked at that size — a style that only sizes the whole text", () => {
+    expect(plainAt(textRuns("a b\nc", { size: "L" }, 12), 16)).toBe(true);
+    expect(plainAt(textRuns("a b", { size: "L" }, 12), 12)).toBe(false);
+    expect(plainAt(textRuns("a b", { bold: true }, 12), 12)).toBe(false);
+    expect(plainAt(textRuns("a b", { spans: [{ from: 0, to: 1, size: "S" }] }, 12), 12)).toBe(
+      false,
+    );
+  });
+
+  it("ellipsizeRuns cuts one styled line with an ellipsis at the whole size, as ellipsize does", () => {
+    const plain = textRuns("Payments Gateway", undefined, 12)[0]!.runs;
+    expect(runsText(ellipsizeRuns(plain, 88, 12))).toBe(ellipsize("Payments Gateway", 88, 12));
+    expect(ellipsizeRuns(plain, 500, 12)).toBe(plain);
+    const big = textRuns("ab cdef", { spans: [{ from: 3, to: 7, size: "XL" }] }, 12)[0]!.runs;
+    const cut = ellipsizeRuns(big, 60, 12);
+    expect(runsWidth(cut)).toBeLessThanOrEqual(60);
+    expect(cut[cut.length - 1]).toMatchObject({ text: "…", px: 12 });
+    expect(runsText(cut)).toBe("ab cd…");
   });
 });

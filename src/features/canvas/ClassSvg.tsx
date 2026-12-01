@@ -1,15 +1,17 @@
 import {
+  CLASS_MEMBER_FONT,
   CLASS_NAME_FONT,
-  CLASS_NAME_H,
-  CLASS_ROW_H,
-  CLASS_SECTION_PAD,
   CLASS_TEXT_PAD,
   CLASS_STEREOTYPE_H,
-  classDividerYs,
+  type CardRow,
+  classLayout,
   splitVisibility,
 } from "../../shared/lib/classShape";
 import { DECOR } from "../../shared/lib/nodeDecor";
+import { sliceRuns } from "../../shared/lib/textLayout";
+import type { NodeTextStyles } from "../../shared/lib/textStyle";
 import { CORNER_RADIUS } from "./cornerRadius";
+import { SvgRuns } from "./SvgRuns";
 
 /** the card's 1px edge sits half a pixel in, so it lands on whole pixels */
 const EDGE = 0.5;
@@ -34,6 +36,8 @@ interface ClassSvgProps {
   isAbstract?: boolean;
   attributes?: string[];
   methods?: string[];
+  /** the name's and the rows' styles (#282) */
+  textStyles?: NodeTextStyles;
   /** the text an editor sits on in the canvas — left undrawn, never two copies (#174, #281) */
   editingPart?: string;
 }
@@ -41,21 +45,55 @@ interface ClassSvgProps {
 /**
  * One member row: the leading visibility mark is quiet, the rest is verbatim.
  * `xml:space` keeps the space after the mark — a rasteriser would drop it.
+ * A styled row (#282) draws its runs, the mark's letter keeping its tone.
  */
 const MemberRow = ({
   line,
+  row,
+  styled,
   x,
-  y,
   ink,
   muted,
 }: {
   line: string;
+  row: CardRow;
+  styled: boolean;
   x: number;
-  y: number;
   ink: string;
   muted: string;
 }) => {
   const { mark, rest } = splitVisibility(line);
+  const y = row.top + row.height / 2;
+  if (styled) {
+    // the rest starts past the mark and the spaces after it, as `splitVisibility` reads it
+    const restAt = line.length - rest.length;
+    return (
+      <text
+        x={x}
+        y={y}
+        fontSize={CLASS_MEMBER_FONT}
+        fill={ink}
+        dominantBaseline="central"
+        xmlSpace="preserve"
+      >
+        {mark ? (
+          <>
+            <tspan fill={muted} dominantBaseline="central">
+              <SvgRuns runs={sliceRuns(row.runs, 0, 1)} px={CLASS_MEMBER_FONT} baseline="central" />
+            </tspan>
+            <tspan dominantBaseline="central"> </tspan>
+            <SvgRuns
+              runs={sliceRuns(row.runs, restAt, line.length)}
+              px={CLASS_MEMBER_FONT}
+              baseline="central"
+            />
+          </>
+        ) : (
+          <SvgRuns runs={row.runs} px={CLASS_MEMBER_FONT} baseline="central" />
+        )}
+      </text>
+    );
+  }
   return (
     // centred on its row as the entity's rows are (`central`) — where the
     // compartment's editor puts each line too (#281). WebKit does not hand
@@ -109,16 +147,16 @@ export const ClassSvg = ({
   isAbstract,
   attributes = [],
   methods = [],
+  textStyles,
   editingPart,
 }: ClassSvgProps) => {
-  const dividers = classDividerYs({ stereotype, attributes, methods });
-  const nameTop = stereotype ? CLASS_STEREOTYPE_H : 0;
-  let rowY = (dividers[0] ?? CLASS_NAME_H) + CLASS_SECTION_PAD + CLASS_ROW_H / 2;
-
-  const attrRows = attributes.map((line, i) => ({ line, y: rowY + i * CLASS_ROW_H, key: `a${i}` }));
-  rowY =
-    (dividers[attributes.length > 0 ? 1 : 0] ?? CLASS_NAME_H) + CLASS_SECTION_PAD + CLASS_ROW_H / 2;
-  const methodRows = methods.map((line, i) => ({ line, y: rowY + i * CLASS_ROW_H, key: `m${i}` }));
+  const layout = classLayout({ label: name, stereotype, attributes, methods, textStyles });
+  const { dividers } = layout;
+  const rows = (part: "attributes" | "methods", lines: string[]) =>
+    editingPart === part
+      ? []
+      : lines.map((line, i) => ({ line, row: layout[part][i], key: `${part[0]}${i}` }));
+  const nameStyled = textStyles?.label !== undefined;
 
   return (
     <>
@@ -150,39 +188,42 @@ export const ClassSvg = ({
       ) : null}
       <text
         x={CLASS_TEXT_PAD}
-        y={nameTop + CLASS_NAME_H / 2}
+        y={layout.nameTop + layout.nameH / 2}
         fontSize={CLASS_NAME_FONT}
         fontWeight={600}
         fontStyle={isAbstract ? "italic" : undefined}
         fill={text}
         textAnchor="start"
         dominantBaseline="middle"
+        xmlSpace={nameStyled ? "preserve" : undefined}
       >
-        {editingPart === "label" ? "" : name}
+        {editingPart === "label" ? (
+          ""
+        ) : nameStyled ? (
+          <SvgRuns runs={layout.name.runs} px={CLASS_NAME_FONT} baseline="middle" />
+        ) : (
+          name
+        )}
       </text>
       {dividers.map((y) => (
         <line key={`d${y}`} x1={0} x2={w} y1={y} y2={y} stroke={border} strokeWidth={1} />
       ))}
-      {(editingPart === "attributes" ? [] : attrRows).map((row) => (
-        <MemberRow
-          key={row.key}
-          line={row.line}
-          x={CLASS_TEXT_PAD}
-          y={row.y}
-          ink={ink}
-          muted={muted}
-        />
-      ))}
-      {(editingPart === "methods" ? [] : methodRows).map((row) => (
-        <MemberRow
-          key={row.key}
-          line={row.line}
-          x={CLASS_TEXT_PAD}
-          y={row.y}
-          ink={ink}
-          muted={muted}
-        />
-      ))}
+      {[
+        ...rows("attributes", attributes).map((r) => ({ ...r, styled: !!textStyles?.attributes })),
+        ...rows("methods", methods).map((r) => ({ ...r, styled: !!textStyles?.methods })),
+      ].map(({ line, row, key, styled }) =>
+        row ? (
+          <MemberRow
+            key={key}
+            line={line}
+            row={row}
+            styled={styled}
+            x={CLASS_TEXT_PAD}
+            ink={ink}
+            muted={muted}
+          />
+        ) : null,
+      )}
     </>
   );
 };

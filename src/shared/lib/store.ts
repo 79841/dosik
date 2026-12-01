@@ -733,7 +733,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
             ...n,
             data: entity,
             width: entityNodeWidth(entity, base.width ?? 0),
-            height: Math.max(base.height ?? 0, entityNodeHeight(entity.columns)),
+            height: Math.max(base.height ?? 0, entityNodeHeight(entity)),
           };
         }
         if (data.shape !== "class") {
@@ -1206,7 +1206,21 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
       const styles = fitNodeTextStyles(n.data, n.data, { textStyles });
       if (sameJson(styles, n.data.textStyles)) return n;
       changed = true;
-      return { ...n, data: withTextStyles(n.data, styles) };
+      const data = withTextStyles(n.data, styles);
+      if (data.shape !== "class" && data.shape !== "entity") return { ...n, data };
+      // a card holds its texts at their sizes; a size the user gave only ever adds to it
+      return {
+        ...n,
+        data,
+        width:
+          data.shape === "class"
+            ? classNodeWidth(data, n.width ?? 0)
+            : entityNodeWidth(data, n.width ?? 0),
+        height: Math.max(
+          n.height ?? 0,
+          data.shape === "class" ? classNodeHeight(data) : entityNodeHeight(data),
+        ),
+      };
     });
     const nextEdges = edges.map((e): DiagramEdge => {
       const textStyles = given.edge.get(e.id);

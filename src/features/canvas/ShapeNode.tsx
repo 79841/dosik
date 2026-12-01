@@ -49,17 +49,29 @@ import {
   tagOrigin,
   tagWidth,
 } from "../../shared/lib/nodeDecor";
-import { contentLift, frameTitleRight } from "../../shared/lib/nodeLayout";
+import {
+  contentLift,
+  fragmentGuardBand,
+  frameTitleBand,
+  frameTitleRight,
+  iconLabelBand,
+} from "../../shared/lib/nodeLayout";
 import { visibleActivation } from "../../shared/lib/store/opValidation";
+import {
+  defaultTextPx,
+  type NodeStyledPart,
+  type NodeTextStyles,
+  sizePx,
+  type TextStyle,
+} from "../../shared/lib/textStyle";
 import type { DiagramEdge, DiagramNode } from "../../shared/lib/types";
 import { connectDrag, type NodeTextEdit, useCanvasUiStore } from "./canvasUiStore";
 import { startPointerDrag } from "../../shared/lib/pointerDrag";
 import {
-  CLASS_NAME_H,
   CLASS_SECTION_PAD,
   CLASS_STEREOTYPE_FONT,
-  CLASS_STEREOTYPE_H,
   CLASS_TEXT_PAD,
+  classLayout,
   classNodeHeight,
   classNodeWidth,
   splitVisibility,
@@ -67,15 +79,16 @@ import {
 import { ClassSvg } from "./ClassSvg";
 import { EntitySvg } from "./EntitySvg";
 import {
-  ENTITY_HEADER_H,
   ENTITY_ROWS_PAD,
   ENTITY_TEXT_PAD,
+  entityLayout,
   entityNodeHeight,
   entityNodeWidth,
 } from "../../shared/lib/entityShape";
 import { IconNodeSvg } from "./IconNodeSvg";
 import { openImageView } from "./openImageView";
 import { FrameSvg } from "./FrameSvg";
+import { RichText } from "./RichText";
 import { FragmentSvg, LifelineSvg } from "./SequenceSvg";
 import { ShapeSvg } from "./ShapeSvg";
 import {
@@ -115,6 +128,28 @@ const tintVisibility = (line: string) =>
 /** `color` at the description's quiet strength (`DECOR.descriptionOpacity`), as a colour of its own */
 const quiet = (color: string) =>
   `color-mix(in srgb, ${color} ${DECOR.descriptionOpacity * 100}%, transparent)`;
+
+/** a text's whole size where it differs from its own — what its box is set at (#282) */
+const wholeSize = (style: TextStyle | undefined, m: number) => {
+  const px = sizePx(style?.size, m);
+  return px === m ? undefined : { fontSize: px };
+};
+
+/** `styles` without one part's — a compartment being typed is drawn plain by its editor */
+const withoutPart = (
+  styles: NodeTextStyles | undefined,
+  part: NodeStyledPart,
+): NodeTextStyles | undefined => {
+  if (!styles?.[part]) return styles;
+  const { [part]: _typed, ...rest } = styles;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+};
+
+/** a class's name strip — under the «stereotype» line, as tall as its name is drawn (#282) */
+const classNameBand = (data: DiagramNode["data"]) => {
+  const layout = classLayout(data);
+  return { top: layout.nameTop, height: layout.nameH };
+};
 
 /** what a compartment's editor is called — its accessible name */
 const LIST_PART_LABEL: Record<ListPart, string> = {
@@ -288,6 +323,11 @@ export const ShapeNode = ({
   const labelWeight = isSticky || isText || isFragment ? "font-normal" : "font-semibold";
   // view and editor share one size — opening the editor must not resize the text
   const labelSize = isText ? "text-[13px]" : isFragment ? "text-[11px]" : "text-[12px]";
+  // the name's styles (#282): its box is set at its whole size, its words at theirs
+  const nameStyle = data.textStyles?.label;
+  const nameM = defaultTextPx(data.shape, "label");
+  const namePx = sizePx(nameStyle?.size, nameM);
+  const nameSize = wholeSize(nameStyle, nameM);
   // a frame's title sits on a canvas-coloured patch that cuts its dashed border (#210 D10)
   const titlePatch = isFrame ? { backgroundColor: THEME_CANVAS_BG } : undefined;
   // a frame's title / a fragment's operator sit on bare canvas (#210 D10, D11)
@@ -379,7 +419,7 @@ export const ShapeNode = ({
       scheme={isFrame || isFragment || isIcon || isText ? undefined : "light"}
       hostClassName={`w-full ${editorFill}`}
       className={`${labelSize} ${labelWeight} leading-snug ${editorFill} ${labelAlign} ${isFrame ? "px-1.5" : ""}`}
-      style={{ color: labelColor, ...titlePatch }}
+      style={{ color: labelColor, ...titlePatch, ...nameSize }}
     />
   ) : null;
 
@@ -397,7 +437,10 @@ export const ShapeNode = ({
         className={`text-[11px] font-normal leading-snug ${isSticky ? "text-left" : "text-center"}`}
         // the drawn description's 65% as the colour's own — an opacity on the
         // element would wash out the selection drawn under the text too
-        style={{ color: quiet(token.text) }}
+        style={{
+          color: quiet(token.text),
+          ...wholeSize(data.textStyles?.description, defaultTextPx(data.shape, "description")),
+        }}
       />
     ) : undefined;
 
@@ -432,7 +475,12 @@ export const ShapeNode = ({
   const addingStereotype = editingPart === "stereotype" && !data.stereotype;
   const liveData =
     listPart && listText !== null
-      ? { ...data, [listPart]: listText.split("\n") }
+      ? {
+          ...data,
+          [listPart]: listText.split("\n"),
+          // the rows being typed are drawn plain, line for line with their editor
+          textStyles: withoutPart(data.textStyles, listPart),
+        }
       : addingStereotype
         ? { ...data, stereotype: " " }
         : data;
@@ -444,7 +492,7 @@ export const ShapeNode = ({
       : entityNodeWidth(liveData, w);
   const cardH = !reshaped
     ? h
-    : Math.max(h, isClass ? classNodeHeight(liveData) : entityNodeHeight(liveData.columns));
+    : Math.max(h, isClass ? classNodeHeight(liveData) : entityNodeHeight(liveData));
   const listPad = isEntity ? ENTITY_TEXT_PAD : CLASS_TEXT_PAD;
   // the first row, under the compartment's rule and padding — on the card as drawn
   const listTop =
@@ -567,6 +615,7 @@ export const ShapeNode = ({
               muted={THEME_INK_MUTED}
               name={data.label}
               columns={liveData.columns}
+              textStyles={liveData.textStyles}
               // an editor sits on the text it opens — never two copies (#174, #281)
               editingPart={editingPart ?? undefined}
             />
@@ -585,6 +634,7 @@ export const ShapeNode = ({
               isAbstract={data.isAbstract}
               attributes={liveData.attributes}
               methods={liveData.methods}
+              textStyles={liveData.textStyles}
               // an editor sits on the text it opens — never two copies (#174, #281)
               editingPart={editingPart ?? undefined}
             />
@@ -705,8 +755,7 @@ export const ShapeNode = ({
                 ? // the name's own compartment, under the «stereotype» line if any (#174),
                   // left-aligned on the card's strip (#210 D13)
                   {
-                    top: liveData.stereotype ? CLASS_STEREOTYPE_H : 0,
-                    height: CLASS_NAME_H,
+                    ...classNameBand(liveData),
                     justifyContent: "flex-start",
                     paddingLeft: CLASS_TEXT_PAD,
                     paddingRight: CLASS_TEXT_PAD,
@@ -715,29 +764,35 @@ export const ShapeNode = ({
                   ? // the header strip the name is painted on (#174)
                     {
                       top: 0,
-                      height: Math.min(ENTITY_HEADER_H, h),
+                      height: Math.min(entityLayout(liveData).headerH, h),
                       justifyContent: "flex-start",
                       paddingLeft: ENTITY_TEXT_PAD,
                       paddingRight: ENTITY_TEXT_PAD,
                     }
                   : isIcon
-                    ? // the label sits under the glyph, not over it
-                      { bottom: 0, height: ICON_LABEL_H }
+                    ? // the label sits under the glyph, not over it — its band
+                      // keeps its top and grows down with the name (#274 D6)
+                      {
+                        bottom: ICON_LABEL_H - iconLabelBand(namePx),
+                        height: iconLabelBand(namePx),
+                      }
                     : isFrame
                       ? // the title is set into the top border (#210 D10); the strip
-                        // under it stays the grab area (FrameSvg)
+                        // under it stays the grab area (FrameSvg). Its band grows
+                        // with the title, centred on the border (#274 D6)
                         {
-                          top: -BORDER_TITLE.height / 2,
-                          height: BORDER_TITLE.height,
+                          top: -frameTitleBand(namePx) / 2,
+                          height: frameTitleBand(namePx),
                           left: BORDER_TITLE.inset,
                           right: frameTitleRight(data),
                           justifyContent: "flex-start",
                         }
                       : isFragment
-                        ? // the guard sits inside, at the top-left (#210 D11)
+                        ? // the guard sits inside, at the top-left (#210 D11); its
+                          // band keeps its top and grows with it (#274 D6)
                           {
                             top: FRAGMENT_GUARD.top,
-                            height: FRAGMENT_GUARD.height,
+                            height: fragmentGuardBand(namePx),
                             left: FRAGMENT_GUARD.left,
                             right: FRAGMENT_GUARD.right,
                             justifyContent: "flex-start",
@@ -784,10 +839,18 @@ export const ShapeNode = ({
               } ${labelAlign} ${
                 backdrop ? "pointer-events-auto w-max max-w-full" : "w-full"
               } ${isFrame ? "px-1.5" : ""}`}
-              style={{ color: labelColor, ...titlePatch }}
+              style={{ color: labelColor, ...titlePatch, ...nameSize }}
               title={isIcon && data.label ? data.label : undefined}
             >
-              {data.label || (isText ? "Text" : isFrame ? "Frame" : "")}
+              {data.label ? (
+                <RichText text={data.label} style={nameStyle} m={nameM} />
+              ) : isText ? (
+                "Text"
+              ) : isFrame ? (
+                "Frame"
+              ) : (
+                ""
+              )}
             </span>
           )}
         </div>
@@ -1057,7 +1120,7 @@ const DecoratedLabel = ({
   weight,
   alignStart,
   label,
-  description,
+  description: descriptionEditor,
   outlined = false,
 }: {
   data: DiagramNode["data"];
@@ -1078,15 +1141,20 @@ const DecoratedLabel = ({
   const align = alignStart ? "text-left" : "text-center";
   const place = data.icon ? iconPlacement(height) : null;
   const icon = String(data.icon ?? "");
+  const nameStyle = data.textStyles?.label;
+  const nameM = defaultTextPx(data.shape, "label");
+  const descStyle = data.textStyles?.description;
+  const descM = defaultTextPx(data.shape, "description");
   const painted = (className: string) =>
     data.label ? (
       <span
         className={`text-[12px] ${weight} leading-snug whitespace-pre-wrap break-words ${className}`}
-        style={{ color }}
+        style={{ color, ...wholeSize(nameStyle, nameM) }}
       >
-        {data.label}
+        <RichText text={data.label} style={nameStyle} m={nameM} />
       </span>
     ) : null;
+  const description = <RichText text={data.description ?? ""} style={descStyle} m={descM} />;
   return (
     <div className={`flex w-full flex-col gap-0.5 ${alignStart ? "items-start" : "items-center"}`}>
       {place === "above" ? (
@@ -1129,19 +1197,15 @@ const DecoratedLabel = ({
       ) : (
         (label ?? painted(`w-full ${align}`))
       )}
-      {description ??
+      {descriptionEditor ??
         (data.description ? (
           <span
             data-text-part="description"
             className={`w-full text-[11px] font-normal leading-snug whitespace-pre-wrap break-words opacity-65 ${align}`}
-            style={{ color }}
+            style={{ color, ...wholeSize(descStyle, descM) }}
           >
             {/* ringed round its words, not across the box's width */}
-            {outlined ? (
-              <span style={menuOutline(color)}>{data.description}</span>
-            ) : (
-              data.description
-            )}
+            {outlined ? <span style={menuOutline(color)}>{description}</span> : description}
           </span>
         ) : null)}
     </div>

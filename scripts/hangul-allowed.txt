@@ -12,6 +12,10 @@ src/features/export/__tests__/mermaidParse.test.ts
 src/features/export/__tests__/vectorSvg.test.ts
 # Korean text kept intact through the shape-text editor's document
 src/features/canvas/__tests__/textDoc.test.ts
+# Korean words styled through Mermaid's Markdown strings (a particle right after a mark)
+src/features/export/__tests__/textStylesMermaid.test.ts
+src/features/mermaid/import/__tests__/markdownLabel.test.ts
+src/features/mermaid/import/__tests__/roundTrip.test.ts
 # CJK text width, wrapping, and first-letter badges
 src/shared/lib/__tests__/classShape.test.ts
 src/shared/lib/__tests__/projectBadge.test.ts
