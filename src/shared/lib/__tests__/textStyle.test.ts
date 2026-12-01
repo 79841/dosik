@@ -11,6 +11,8 @@ import {
   styleOfLetters,
   stepDown,
   stepOf,
+  remapTextStyle,
+  sameTextStyle,
   stepUp,
   textKind,
   textLetters,
@@ -305,5 +307,33 @@ describe("letters — the editor's view of a style", () => {
         size: "XL",
       },
     );
+  });
+});
+
+describe("remapTextStyle — a style kept through the store's cleaning", () => {
+  it("a blank row dropped: the words after it keep their marks", () => {
+    const style = { spans: [{ from: 7, to: 12, bold: true }] };
+    // "+ id\n\n+ total" → "+ id\n+ total": "total" moves one letter left
+    expect(
+      remapTextStyle("+ id\n\n+ total", "+ id\n+ total", {
+        spans: [{ from: 8, to: 13, bold: true }],
+      }),
+    ).toEqual(style);
+  });
+
+  it("trimmed ends", () => {
+    expect(
+      remapTextStyle("  Pay now ", "Pay now", { spans: [{ from: 6, to: 9, italic: true }] }),
+    ).toEqual({
+      spans: [{ from: 4, to: 7, italic: true }],
+    });
+  });
+
+  it("sameTextStyle compares what is drawn", () => {
+    expect(sameTextStyle("abc", { size: "M" }, undefined)).toBe(true);
+    expect(sameTextStyle("abc", { bold: true }, { spans: [{ from: 0, to: 3, bold: true }] })).toBe(
+      true,
+    );
+    expect(sameTextStyle("abc", { bold: true }, undefined)).toBe(false);
   });
 });

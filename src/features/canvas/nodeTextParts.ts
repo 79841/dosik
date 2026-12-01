@@ -108,6 +108,21 @@ export const textPartValue = (data: ShapeNodeData, part: NodeTextPart): string =
 export const textPartPatch = (part: NodeTextPart, text: string): Partial<ShapeNodeData> =>
   isListPart(part) ? { [part]: text.split("\n") } : { [part]: text };
 
+/** `text` as the store keeps it in `part` — what a style's offsets count in (#282) */
+export const cleanedPartText = (part: NodeTextPart, text: string): string => {
+  if (part === "label") return text;
+  if (part === "description") return sanitizeDescription(text) ?? "";
+  if (part === "badge") return sanitizeBadge(text) ?? "";
+  if (part === "stereotype") return sanitizeStereotype(text) ?? "";
+  return (sanitizeClassMembers(text.split("\n")) ?? []).join("\n");
+};
+
+/** the texts that take styles — a badge and a stereotype are fixed tags (#282 E1) */
+export const isStyledPart = (
+  part: NodeTextPart,
+): part is Exclude<NodeTextPart, "badge" | "stereotype"> =>
+  part !== "badge" && part !== "stereotype";
+
 /**
  * Whether writing `text` would change the part once the store has cleaned
  * it — trimmed ends, blank rows dropped, «» stripped. A text that cleans up to

@@ -4,7 +4,7 @@ import { keymap } from "prosemirror-keymap";
 import { Slice } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
-import { type CSSProperties, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef } from "react";
 
 import { useCommitDrafts } from "../../shared/lib/commitDrafts";
 import type { TextStyle } from "../../shared/lib/textStyle";
@@ -62,6 +62,11 @@ export interface TextEditorProps {
   textStyle?: TextStyle;
   /** the text's own size (its M) in px — what the size steps count from */
   m?: number;
+  /**
+   * Each line's height, as the card draws its rows (#282): a row with a big
+   * word is taller, and the editor's lines stay on the drawn rows
+   */
+  lineHeights?: number[];
   /** every change, as text — a compartment's card grows with its rows */
   onChange?: (text: string, style?: TextStyle) => void;
   /**
@@ -104,6 +109,7 @@ export const TextEditor = ({
   styled = false,
   textStyle,
   m = 12,
+  lineHeights,
   onChange,
   onFinish,
   onSave,
@@ -113,6 +119,16 @@ export const TextEditor = ({
   // the latest callbacks, read when a key or a blur needs them
   const latest = useRef({ onChange, onFinish });
   latest.current = { onChange, onFinish };
+  // the rows' heights, read by the decorations each time they are drawn
+  const heights = useRef(lineHeights);
+  heights.current = lineHeights;
+  const heightsKey = lineHeights?.join(",");
+  // new heights redraw the lines — a transaction that changes nothing else
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view && heightsKey !== undefined)
+      view.dispatch(view.state.tr.setMeta("lineHeights", heightsKey));
+  }, [heightsKey]);
 
   // the text it opened with — whether the editor was touched is measured against it
   const opened = useRef<ReturnType<typeof textToDoc> | null>(null);
@@ -163,6 +179,28 @@ export const TextEditor = ({
       }),
       keymap(baseKeymap),
     ];
+    if (lineHeights) {
+      plugins.push(
+        new Plugin({
+          props: {
+            decorations: (state) => {
+              const rows: Decoration[] = [];
+              state.doc.forEach((line, offset, index) => {
+                const h = heights.current?.[index];
+                if (h !== undefined) {
+                  rows.push(
+                    Decoration.node(offset, offset + line.nodeSize, {
+                      style: `height: ${h}px; line-height: ${h}px`,
+                    }),
+                  );
+                }
+              });
+              return DecorationSet.create(state.doc, rows);
+            },
+          },
+        }),
+      );
+    }
     if (tintLine) {
       plugins.push(
         new Plugin({

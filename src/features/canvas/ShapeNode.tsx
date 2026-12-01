@@ -61,9 +61,12 @@ import {
   defaultTextPx,
   type NodeStyledPart,
   type NodeTextStyles,
+  remapTextStyle,
+  sameTextStyle,
   sizePx,
   type TextStyle,
 } from "../../shared/lib/textStyle";
+import { rememberedTextSize } from "../../shared/lib/store";
 import type { DiagramEdge, DiagramNode } from "../../shared/lib/types";
 import { connectDrag, type NodeTextEdit, useCanvasUiStore } from "./canvasUiStore";
 import { startPointerDrag } from "../../shared/lib/pointerDrag";
@@ -93,9 +96,11 @@ import { FragmentSvg, LifelineSvg } from "./SequenceSvg";
 import { ShapeSvg } from "./ShapeSvg";
 import {
   cardRowBands,
+  cleanedPartText,
   compartmentTop,
   editorStartText,
   isListPart,
+  isStyledPart,
   type ListPart,
   lineRange,
   type NodeTextPart,
@@ -193,7 +198,11 @@ export const ShapeNode = ({
   );
   // what an open compartment holds as it is typed — its card is drawn from it.
   // Tied to the opening it belongs to, so a later one never draws a stale draft.
-  const [draft, setDraft] = useState<{ edit: NodeTextEdit; text: string } | null>(null);
+  const [draft, setDraft] = useState<{
+    edit: NodeTextEdit;
+    text: string;
+    style?: TextStyle;
+  } | null>(null);
   // whether the resize under way has taken its undo step
   const resizeCommitted = useRef(false);
   // the step circle is the ink, so its editor's selection takes the opposite scheme
@@ -349,10 +358,22 @@ export const ShapeNode = ({
    * undo step, and an untouched editor never writes back over a change an
    * agent made meanwhile (#281).
    */
-  const writeText = (part: NodeTextPart, text: string, touched: boolean) => {
+  const writeText = (part: NodeTextPart, text: string, touched: boolean, style?: TextStyle) => {
     const stored = storedData();
-    if (touched && stored && textPartChanged(stored, part, text))
-      updateNodeData(id, textPartPatch(part, text));
+    if (!touched || !stored) return;
+    if (!isStyledPart(part)) {
+      if (textPartChanged(stored, part, text)) updateNodeData(id, textPartPatch(part, text));
+      return;
+    }
+    // the text and its style go together (#282): a style alone changed writes too,
+    // its offsets moved onto the text as the store cleans it
+    const cleaned = cleanedPartText(part, text);
+    const next = remapTextStyle(text, cleaned, style);
+    if (
+      textPartChanged(stored, part, text) ||
+      !sameTextStyle(cleaned, next, stored.textStyles?.[part])
+    )
+      updateNodeData(id, { ...textPartPatch(part, text), textStyles: { [part]: next } });
   };
   /**
    * Save mid-typing (⌘S, #219): written, and the editor stays — even when the
@@ -360,7 +381,7 @@ export const ShapeNode = ({
    * being added, rather than closing and dropping the focus to the page,
    * where the next Backspace would delete the shape.
    */
-  const saveText = (part: NodeTextPart, text: string, touched: boolean) => {
+  const saveText = (part: NodeTextPart, text: string, touched: boolean, style?: TextStyle) => {
     const ui = useCanvasUiStore.getState();
     const current = ui.nodeTextEdit;
     if (touched && current?.nodeId === id && current.part === part && textPartEmptied(part, text)) {
@@ -369,14 +390,14 @@ export const ShapeNode = ({
       setDraft((d) => (d && d.edit === current ? { ...d, edit: adding } : d));
       ui.setNodeTextEdit(adding);
     }
-    writeText(part, text, touched);
+    writeText(part, text, touched, style);
   };
   /** an editor closed: keep or drop its text, then close, or open the next text (Tab) */
-  const finishText = (how: EditorFinish, text: string, touched: boolean) => {
+  const finishText = (how: EditorFinish, text: string, touched: boolean, style?: TextStyle) => {
     const ui = useCanvasUiStore.getState();
     const current = ui.nodeTextEdit;
     if (current?.nodeId !== id) return;
-    if (how !== "cancel") writeText(current.part, text, touched);
+    if (how !== "cancel") writeText(current.part, text, touched, style);
     if (how === "commit" || how === "cancel") {
       ui.setNodeTextEdit(null);
       return;
@@ -397,11 +418,22 @@ export const ShapeNode = ({
       : edit?.adding
         ? [value.length, value.length]
         : lineRange(value, edit?.line ?? 0);
+    // a new description opens at the size last given to descriptions (#282)
+    const remembered =
+      part === "description" && edit?.adding
+        ? rememberedTextSize(useDiagramStore.getState(), "description")
+        : undefined;
     return {
       value,
       select,
+      styled: isStyledPart(part),
+      textStyle: isStyledPart(part)
+        ? (data.textStyles?.[part] ?? (remembered ? { size: remembered } : undefined))
+        : undefined,
+      m: defaultTextPx(data.shape, part),
       onFinish: finishText,
-      onSave: (text: string, touched: boolean) => saveText(part, text, touched),
+      onSave: (text: string, touched: boolean, style?: TextStyle) =>
+        saveText(part, text, touched, style),
     };
   };
 
@@ -473,13 +505,21 @@ export const ShapeNode = ({
   // a stereotype being added: the card makes room for its line before anything
   // is typed, and the name moves down under it (#281) — never drawn, its editor sits there
   const addingStereotype = editingPart === "stereotype" && !data.stereotype;
+  // the rows being typed are drawn with the styles being typed (#282)
+  const listStyle =
+    listPart === null
+      ? undefined
+      : draft !== null && draft.edit === edit
+        ? draft.style
+        : data.textStyles?.[listPart];
   const liveData =
     listPart && listText !== null
       ? {
           ...data,
           [listPart]: listText.split("\n"),
-          // the rows being typed are drawn plain, line for line with their editor
-          textStyles: withoutPart(data.textStyles, listPart),
+          textStyles: listStyle
+            ? { ...data.textStyles, [listPart]: listStyle }
+            : withoutPart(data.textStyles, listPart),
         }
       : addingStereotype
         ? { ...data, stereotype: " " }
@@ -499,6 +539,14 @@ export const ShapeNode = ({
     listPart === null
       ? 0
       : compartmentTop(liveData, listPart) + (isEntity ? ENTITY_ROWS_PAD : CLASS_SECTION_PAD);
+  // the rows' heights, as the card draws them
+  const listRowHeights =
+    listPart === null
+      ? undefined
+      : (isEntity
+          ? entityLayout(liveData).rows
+          : classLayout(liveData)[listPart === "methods" ? "methods" : "attributes"]
+        ).map((row) => row.height);
 
   return (
     <div
@@ -711,7 +759,9 @@ export const ShapeNode = ({
           ariaLabel={LIST_PART_LABEL[listPart]}
           // a member's visibility mark keeps its quiet tone, as drawn
           tintLine={isClass ? tintVisibility : undefined}
-          onChange={(text) => edit && setDraft({ edit, text })}
+          onChange={(text, style) => edit && setDraft({ edit, text, style })}
+          // each line on its drawn row — a row with a big word is taller (#282)
+          lineHeights={listRowHeights}
           hostClassName="absolute"
           className={`text-[11.5px] font-normal ${isEntity ? "leading-[20px]" : "leading-[18px]"}`}
           style={{ left: listPad, top: listTop, width: cardW - listPad * 2, color: THEME_INK }}

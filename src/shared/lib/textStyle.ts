@@ -262,6 +262,40 @@ export const styleOfLetters = (
   return fromLetters(letters.slice(0, text.length), whole);
 };
 
+/**
+ * A style moved onto a cleaned copy of its text — the store trims ends and
+ * drops blank rows, so letters can only go missing: each kept letter keeps
+ * its marks (matched in order), and the result is sound for `to`.
+ */
+export const remapTextStyle = (
+  from: string,
+  to: string,
+  style: TextStyle | undefined,
+): TextStyle | undefined => {
+  if (from === to || !style) return normalizeTextStyle(to, style);
+  const letters = textLetters(from, style);
+  const kept: Resolved[] = [];
+  let i = 0;
+  for (const ch of to) {
+    for (let k = 0; k < ch.length; k++) {
+      const want = ch[k];
+      while (i < from.length && from[i] !== want) i++;
+      kept.push(letters[i] ?? resolve(parts(from, style).whole));
+      i++;
+    }
+  }
+  return styleOfLetters(to, kept, style);
+};
+
+/** whether two styles draw a text the same — compared once made sound */
+export const sameTextStyle = (
+  text: string,
+  a: TextStyle | undefined,
+  b: TextStyle | undefined,
+): boolean =>
+  JSON.stringify(normalizeTextStyle(text, a) ?? null) ===
+  JSON.stringify(normalizeTextStyle(text, b) ?? null);
+
 // ── drawing ───────────────────────────────────────────────────────────────────
 
 export interface TextRun {
