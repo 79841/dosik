@@ -1,12 +1,22 @@
 import { type IconId, isIconId } from "../../../shared/lib/iconIds";
+import {
+  defaultTextPx,
+  normalizeTextSize,
+  normalizeTextStyle,
+  type TextStyle,
+} from "../../../shared/lib/textStyle";
 import type { AgentOp, MarkerShape, PaletteColor, ShapeKind } from "../../../shared/lib/types";
-import { decodeLabel, paletteFromStyles } from "./mermaidText";
+import { decodeMarkdownLabel, type StyledLabel } from "./markdownLabel";
+import { decodeLabel, fontSizeFromStyles, paletteFromStyles } from "./mermaidText";
 import { type Cluster, type ImportPlan, layoutDirection } from "./plan";
 
 /** the parts of Mermaid's flowchart db this reads (mermaid 11) */
+/** "markdown" for a `"`…`"` string, whose text is the Markdown as written (#282) */
+type LabelType = "text" | "string" | "markdown";
 interface FlowVertex {
   id: string;
   text?: string;
+  labelType?: LabelType;
   type?: string;
   styles?: string[];
   classes?: string[];
@@ -17,11 +27,13 @@ interface FlowEdge {
   type?: string;
   stroke?: string;
   text?: string;
+  labelType?: LabelType;
   style?: string[];
 }
 interface FlowSubGraph {
   id: string;
   title?: string;
+  labelType?: LabelType;
   nodes: string[];
 }
 export interface FlowDb {
@@ -87,6 +99,28 @@ const iconNotes = (code: string): Map<string, IconId> => {
   return icons;
 };
 
+/** a label as text, and the bold and italic of a Markdown string (#282) */
+const labelOf = (text: string | undefined, type: LabelType | undefined): StyledLabel =>
+  type === "markdown" ? decodeMarkdownLabel(text) : { text: decodeLabel(text) };
+
+/**
+ * A name's text styles (#282): its Markdown marks, and a `font-size` in px as
+ * its whole size — the shape's own size is no size. Undefined when nothing is
+ * left.
+ */
+const nameStyles = (
+  name: StyledLabel,
+  shape: ShapeKind,
+  styles: readonly string[],
+): { textStyles: { label: TextStyle } } | undefined => {
+  const size = normalizeTextSize(fontSizeFromStyles(styles));
+  const label = normalizeTextStyle(name.text, {
+    ...name.style,
+    ...(size !== undefined && size !== defaultTextPx(shape, "label") ? { size } : {}),
+  });
+  return label ? { textStyles: { label } } : undefined;
+};
+
 export const fromFlowchart = (db: FlowDb, code: string): Omit<ImportPlan, "kind"> => {
   const omitted: string[] = [];
   const ops: AgentOp[] = [];
@@ -112,14 +146,17 @@ export const fromFlowchart = (db: FlowDb, code: string): Omit<ImportPlan, "kind"
     ];
     const color: PaletteColor | null = paletteFromStyles(styles);
     const icon = icons.get(v.id);
+    const shape = icon ? "icon" : (SHAPES[v.type ?? ""] ?? "rect");
+    const name = labelOf(v.text, v.labelType);
     ops.push({
       op: "add_node",
       node: {
         id,
-        label: decodeLabel(v.text) || v.id,
-        shape: icon ? "icon" : (SHAPES[v.type ?? ""] ?? "rect"),
+        label: name.text || v.id,
+        shape,
         ...(icon ? { icon } : {}),
         ...(color ? { color } : {}),
+        ...nameStyles(name, shape, styles),
         // in declaration order along the flow — the layout reads it for shapes with no links
         x: i * 10,
         y: i * 10,
@@ -128,12 +165,23 @@ export const fromFlowchart = (db: FlowDb, code: string): Omit<ImportPlan, "kind"
   });
 
   const clusters: Cluster[] = [];
+  const vertexOf = db.getVertices();
   subgraphs.forEach((s, i) => {
     const id = `f${i}`;
     ids.set(s.id, id);
+    const title = labelOf(s.title, s.labelType);
+    // a `style` line naming the subgraph leaves a vertex of that id behind
+    const styles = vertexOf.get(s.id)?.styles ?? [];
     ops.push({
       op: "add_node",
-      node: { id, label: decodeLabel(s.title) || s.id, shape: "frame", x: 0, y: 0 },
+      node: {
+        id,
+        label: title.text || s.id,
+        shape: "frame",
+        ...nameStyles(title, "frame", styles),
+        x: 0,
+        y: 0,
+      },
     });
   });
   for (const s of subgraphs) {
@@ -159,13 +207,15 @@ export const fromFlowchart = (db: FlowDb, code: string): Omit<ImportPlan, "kind"
     const both = type.startsWith("double_arrow_");
     const end = END[type.replace(/^(double_)?arrow_/, "")] ?? "none";
     if (type.endsWith("_cross")) omitted.push("x line ends");
+    const label = labelOf(e.text, e.labelType);
     ops.push({
       op: "add_edge",
       edge: {
         id: `e${i}`,
         source,
         target,
-        ...(decodeLabel(e.text) ? { label: decodeLabel(e.text) } : {}),
+        ...(label.text ? { label: label.text } : {}),
+        ...(label.text && label.style ? { textStyles: { label: label.style } } : {}),
         variant: e.stroke === "dotted" ? "dashed" : "solid",
         markerStart: both ? end : "none",
         markerEnd: end,

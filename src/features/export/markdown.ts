@@ -9,9 +9,16 @@ import { takesDecor } from "../../shared/lib/nodeDecor";
 import { mermaidCardinality, parseColumn } from "../../shared/lib/entityShape";
 import { isIconId } from "../../shared/lib/iconIds";
 import type { DiagramDoc, DiagramNode, ShapeKind } from "../../shared/lib/types";
-import { erAttributeWord, erLabel, flowchartLabel } from "./mermaidEscape";
+import { erAttributeWord, erLabel, flowchartLabel, flowchartMarkdown } from "./mermaidEscape";
 import { toMermaidClass } from "./mermaidClass";
-import { colorStyles, withOmittedNote } from "./mermaidNotes";
+import {
+  edgeTextStyled,
+  namePx,
+  nameStyleLost,
+  nodeTextStyled,
+  styleLines,
+  withOmittedNote,
+} from "./mermaidNotes";
 import { toMermaidSequence } from "./mermaidSequence";
 
 const SHAPE_BRACKETS: Record<ShapeKind, [string, string]> = {
@@ -177,11 +184,8 @@ export const toMermaid = (doc: DiagramDoc): string => {
     // a box's badge rides on its label and its description takes the next
     // line (#160 D8); the icon has no words to give
     const { badge, description } = node.data;
-    const text =
-      (node.data.label || fallback) +
-      (badge ? ` [${badge}]` : "") +
-      (description ? `\n${description}` : "");
-    return `${ids.get(node.id)}${open}${flowchartLabel(text)}${close}`;
+    const tail = (badge ? ` [${badge}]` : "") + (description ? `\n${description}` : "");
+    return `${ids.get(node.id)}${open}${labelText(node, node.data.label || fallback, tail)}${close}`;
   };
 
   const byId = new Map(docNodes.map((n) => [n.id, n]));
@@ -229,6 +233,7 @@ export const toMermaid = (doc: DiagramDoc): string => {
     const label = edge.data?.label?.trim();
     if (label) {
       connector = `${connector}|${flowchartLabel(label)}|`;
+      if (edgeTextStyled(edge, "label")) omitted.push("text styles");
     }
     // Mermaid flowcharts have no left-pointing arrow: a head only at the
     // source end is the edge read backwards, so write it the way it points —
@@ -246,20 +251,39 @@ export const toMermaid = (doc: DiagramDoc): string => {
     lines.push(`    ${nodeDecl(node)}`);
   }
 
+  // a written name keeps its bold, italic and whole size; a description keeps no style
+  if (
+    docNodes.some(
+      (n) => nameStyleLost(n) || (n.data.description && nodeTextStyled(n, "description")),
+    )
+  ) {
+    omitted.push("text styles");
+  }
+
   lines.push(...frameSubgraphs(docNodes, ids));
   // a frame is a subgraph, and a subgraph takes a `style` line too
-  lines.push(...colorStyles(docNodes, ids));
+  lines.push(...styleLines(docNodes, ids, namePx));
   return withOmittedNote(lines, "flowchart", omitted).join("\n");
+};
+
+/**
+ * A flowchart label inside its brackets: a Markdown string when the name has
+ * bold or italic (#282), else the plain quoted string. `text` is the name or
+ * its stand-in; only a name of its own carries a style.
+ */
+const labelText = (node: DiagramNode, text: string, tail: string): string => {
+  const markdown = node.data.label
+    ? flowchartMarkdown(node.data.label, node.data.textStyles?.label, tail)
+    : null;
+  return markdown ? `\`${markdown.markdown}\`` : flowchartLabel(text + tail);
 };
 
 /** the canvas ends a flowchart draws as its one arrowhead (or none) */
 const ARROW_LIKE = new Set(["none", "arrow", "open", "triangle"]);
 
 /** a frame's subgraph title: its label, and its badge in brackets as a box's is (#210 D23) */
-const frameTitle = (frame: DiagramNode): string => {
-  const title = frame.data.label || "Frame";
-  return frame.data.badge ? `${title} [${frame.data.badge}]` : title;
-};
+const frameTitle = (frame: DiagramNode): string =>
+  labelText(frame, frame.data.label || "Frame", frame.data.badge ? ` [${frame.data.badge}]` : "");
 
 /**
  * Frames as subgraphs (#170 D9): each holds what lies wholly inside it — a
@@ -292,7 +316,7 @@ const frameSubgraphs = (nodes: DiagramNode[], ids: Map<string, string>): string[
     nodes.filter((n) => parent.get(n.id) === frameId);
   const out: string[] = [];
   const emit = (frame: DiagramNode, pad: string) => {
-    out.push(`${pad}subgraph ${ids.get(frame.id)}["${flowchartLabel(frameTitle(frame))}"]`);
+    out.push(`${pad}subgraph ${ids.get(frame.id)}["${frameTitle(frame)}"]`);
     for (const child of children(frame.id)) {
       if (child.data.shape === "frame") emit(child, `${pad}    `);
       else out.push(`${pad}    ${ids.get(child.id)}`);
@@ -342,6 +366,14 @@ const toMermaidEr = (doc: DiagramDoc, ids: Map<string, string>): string => {
   if (doc.nodes.some((n) => n.data.shape === "anchor")) omitted.push("free arrows");
   if (doc.nodes.some((n) => n.data.shape === "entity" && n.data.color !== "mono")) {
     omitted.push("colors");
+  }
+  if (
+    doc.nodes.some(
+      (n) => ids.has(n.id) && (nodeTextStyled(n, "label") || nodeTextStyled(n, "columns")),
+    ) ||
+    doc.edges.some((e) => ids.has(e.source) && ids.has(e.target) && edgeTextStyled(e, "label"))
+  ) {
+    omitted.push("text styles");
   }
   for (const node of doc.nodes) {
     const id = ids.get(node.id);

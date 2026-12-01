@@ -9,6 +9,8 @@
  * stack (Chromium, 13px/600 and 11px/500 alike): 0.865em. Emoji measured 1em.
  * These are the numbers the canvas would produce, not a guess at them.
  */
+import type { TextRun, TextRunLine } from "./textStyle";
+
 const LATIN = 0.6;
 const WIDE = 0.865;
 const EMOJI = 1;
@@ -134,4 +136,106 @@ export const ellipsize = (text: string, maxWidth: number, fontSize: number): str
     out += ch;
   }
   return out + ellipsis;
+};
+
+/** one character of a styled line, with the run it came from */
+interface Cell {
+  ch: string;
+  px: number;
+  run: number;
+}
+
+const cellsWidth = (cells: Cell[]): number => {
+  let end = cells.length;
+  // trailing spaces hang, as in wrapText
+  while (end > 0 && cells[end - 1]?.ch === " ") end--;
+  let w = 0;
+  for (let i = 0; i < end; i++) {
+    const c = cells[i];
+    if (c) w += clusterAdvance(c.ch) * c.px;
+  }
+  return w;
+};
+
+/** wrapText's break points over styled characters: after a space, between wide characters */
+const cellTokens = (cells: Cell[]): Cell[][] => {
+  const out: Cell[][] = [];
+  let current: Cell[] = [];
+  let prevWide = false;
+  for (const cell of cells) {
+    const wide = isWide(cell.ch.codePointAt(0) ?? 0);
+    if (current.length && (wide || prevWide) && current[current.length - 1]?.ch !== " ") {
+      out.push(current);
+      current = [];
+    }
+    current.push(cell);
+    if (cell.ch === " ") {
+      out.push(current);
+      current = [];
+    }
+    prevWide = wide;
+  }
+  if (current.length) out.push(current);
+  return out;
+};
+
+/**
+ * `wrapText` for styled text (#282): the same greedy breaks, each letter
+ * measured at its own size. A line comes back as the runs it holds and is as
+ * tall as its biggest letter; an unstyled text breaks exactly as `wrapText`.
+ */
+export const wrapRuns = (lines: TextRunLine[], maxWidth: number): TextRunLine[] => {
+  if (lines.length === 1 && lines[0]?.runs.length === 0) return [];
+  const out: TextRunLine[] = [];
+  for (const line of lines) {
+    const marks: TextRun[] = line.runs;
+    const cells: Cell[] = [];
+    marks.forEach((r, run) => {
+      for (const ch of graphemes(r.text)) cells.push({ ch, px: r.px, run });
+    });
+    const emit = (row: Cell[]) => {
+      let end = row.length;
+      while (end > 0 && row[end - 1]?.ch === " ") end--;
+      const runs: TextRun[] = [];
+      let lastRun = -1;
+      for (const cell of row.slice(0, end)) {
+        const source = marks[cell.run];
+        const last = runs[runs.length - 1];
+        if (!source) continue;
+        if (last && lastRun === cell.run) {
+          last.text += cell.ch;
+        } else {
+          runs.push({ ...source, text: cell.ch });
+          lastRun = cell.run;
+        }
+      }
+      out.push({ runs, px: runs.length ? Math.max(...runs.map((r) => r.px)) : line.px });
+    };
+    const fits = (row: Cell[]) => cellsWidth(row) <= maxWidth + 0.01;
+    let row: Cell[] = [];
+    for (const token of cellTokens(cells)) {
+      if (fits([...row, ...token])) {
+        row.push(...token);
+        continue;
+      }
+      if (row.length) {
+        emit(row);
+        row = [];
+      }
+      if (fits(token)) {
+        row = [...token];
+        continue;
+      }
+      // a single token wider than the line: break it by character
+      for (const cell of token) {
+        if (row.length && !fits([...row, cell])) {
+          emit(row);
+          row = [];
+        }
+        row.push(cell);
+      }
+    }
+    emit(row);
+  }
+  return out;
 };

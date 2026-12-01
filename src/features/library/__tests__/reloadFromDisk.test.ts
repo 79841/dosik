@@ -132,6 +132,22 @@ describe("reading tabs again when their file changes outside the app (#253 D12, 
       expect(ids()).toEqual(["a"]);
     });
 
+    it("remembered sizes changed outside are read again too — on screen and in a tab's snapshot (#282)", async () => {
+      await openLibraryDiagram("p1");
+      await openLibraryDiagram("p2");
+      writeOutside("p1", { ...doc("Checkout", "a"), textSizes: { name: "L" } });
+      writeOutside("p2", { ...doc("Ledger", "l"), textSizes: { row: 20 } });
+      await reloadDiagram("p1");
+      await reloadDiagram("p2");
+      expect(store().textSizes).toEqual({ row: 20 });
+      const tab = app().tabs.find((t) => t.projectId === "p1")!;
+      expect(tab.doc?.textSizes).toEqual({ name: "L" });
+      await activateTab(tab.id);
+      expect(store().textSizes).toEqual({ name: "L" });
+      store().undo();
+      expect(store().textSizes).toEqual({});
+    });
+
     it("as the tab last saw it, nothing happens — no read into the document, no undo step", async () => {
       await openLibraryDiagram("p1");
       const steps = store().past.length;

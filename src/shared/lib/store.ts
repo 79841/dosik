@@ -64,11 +64,34 @@ import {
   normalizeDoc,
 } from "./store/document";
 import { applyLayout, layoutPositions, planLayout } from "./store/layout";
-import type { DiagramState } from "./store/state";
-import type { DiagramEdge, DiagramNode } from "./types";
+import type { DiagramState, StoreGet } from "./store/state";
+import {
+  fitEdgeTextStyles,
+  fitNodeTextStyles,
+  mergeTextSizes,
+  normalizeTextSizes,
+  rememberedEdgeTextStyles,
+  rememberedNodeTextStyles,
+  reversedEdgeTextStyles,
+  sameJson,
+  withTextStyles,
+} from "./store/textStyles";
+import type { DiagramEdge, DiagramEdgeData, DiagramNode } from "./types";
 
 export type { DiagramState, HistoryFrame, Snapshot } from "./store/state";
 export { createShapeNode, pickHandles } from "./store/nodeFactory";
+export { rememberedTextSize, type TextStyleChange } from "./store/textStyles";
+
+/** what a line the user draws now takes from the remembered sizes (#282 E6) */
+const newLineText = (get: StoreGet): Partial<DiagramEdgeData> => {
+  const textStyles = rememberedEdgeTextStyles(get().textSizes);
+  return textStyles ? { textStyles } : {};
+};
+
+/** what a shape the user makes now takes from the remembered sizes (#282 E6) */
+const newShapeText = (get: StoreGet, shape: DiagramNode["data"]["shape"]) => ({
+  textStyles: rememberedNodeTextStyles(shape, get().textSizes),
+});
 
 /** Handle for an endpoint slid to `p`, honoring the lifeline attach range. */
 const slidHandle = (
@@ -87,6 +110,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
   title: "Untitled Diagram",
   nodes: [],
   edges: [],
+  textSizes: {},
   filePath: null,
   projectId: null,
   docVersion: 0,
@@ -342,13 +366,16 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
       lastEdgeStyle,
       // messages are horizontal straight lines regardless of the last style, and
       // a call keeps UML's filled arrow unless an arrowhead was chosen (#210 D24)
-      isMessage
-        ? {
-            pathStyle: "straight",
-            waypoints: undefined,
-            markerEnd: newMessageMarkerEnd(lastEdgeStyle),
-          }
-        : {},
+      {
+        ...(isMessage
+          ? {
+              pathStyle: "straight",
+              waypoints: undefined,
+              markerEnd: newMessageMarkerEnd(lastEdgeStyle),
+            }
+          : {}),
+        ...newLineText(get),
+      },
     );
     // An end put down at a point sits where it was put (#204 D3); one that
     // came with only a side — a connection dot, or no handle at all — gets a
@@ -384,6 +411,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     const edge = makeEdge(
       { source: start.id, target: end.id, sourceHandle: "center", targetHandle: "center" },
       get().lastEdgeStyle,
+      newLineText(get),
     );
     set((state) => ({
       nodes: [...state.nodes, start, end],
@@ -491,6 +519,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
               targetHandle: shapeHandle,
             },
         lastEdgeStyle,
+        newLineText(get),
       );
       set((state) => ({
         nodes: [...state.nodes, anchor],
@@ -524,11 +553,13 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     const node = createShapeNode(source.data.shape, position, {
       color: source.data.color,
       ...icon,
+      ...newShapeText(get, source.data.shape),
     });
     const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
     const edge = makeEdge(
       { source: sourceId, target: node.id, sourceHandle: side, targetHandle: opposite[side] },
       lastEdgeStyle,
+      newLineText(get),
     );
     set((state) => {
       const nextNodes = [
@@ -560,6 +591,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
           targetHandle: "center",
         },
         lastEdgeStyle,
+        newLineText(get),
       );
       set((state) => {
         const nextNodes = [...state.nodes, anchor];
@@ -571,10 +603,11 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
       return;
     }
     const size = DEFAULT_NODE_SIZE[shape];
-    const node = createShapeNode(shape, {
-      x: position.x - size.width / 2,
-      y: position.y - size.height / 2,
-    });
+    const node = createShapeNode(
+      shape,
+      { x: position.x - size.width / 2, y: position.y - size.height / 2 },
+      newShapeText(get, shape),
+    );
     const handles = pickHandles(source, node);
     const edge = makeEdge(
       {
@@ -584,6 +617,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
         targetHandle: handles.targetHandle,
       },
       lastEdgeStyle,
+      newLineText(get),
     );
     set((state) => {
       const nextNodes = [
@@ -598,16 +632,16 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
   },
 
   commit: () => {
-    const { title, nodes, edges, past } = get();
-    const snapshot = cloneSnapshot({ title, nodes, edges });
+    const { title, nodes, edges, textSizes, past } = get();
+    const snapshot = cloneSnapshot({ title, nodes, edges, textSizes });
     set({ past: [...past.slice(-HISTORY_LIMIT + 1), snapshot], future: [] });
   },
 
   undo: () => {
-    const { past, future, title, nodes, edges } = get();
+    const { past, future, title, nodes, edges, textSizes } = get();
     const previous = past[past.length - 1];
     if (!previous) return;
-    const current = cloneSnapshot({ title, nodes, edges });
+    const current = cloneSnapshot({ title, nodes, edges, textSizes });
     set({
       ...restoreSnapshot(previous, { nodes, edges }),
       past: past.slice(0, -1),
@@ -620,10 +654,10 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
   },
 
   redo: () => {
-    const { past, future, title, nodes, edges } = get();
+    const { past, future, title, nodes, edges, textSizes } = get();
     const next = future[future.length - 1];
     if (!next) return;
-    const current = cloneSnapshot({ title, nodes, edges });
+    const current = cloneSnapshot({ title, nodes, edges, textSizes });
     set({
       ...restoreSnapshot(next, { nodes, edges }),
       future: future.slice(0, -1),
@@ -648,7 +682,7 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
 
   addNode: (shape, position, options) => {
     get().commit();
-    const node = createShapeNode(shape, position, options);
+    const node = createShapeNode(shape, position, { ...options, ...newShapeText(get, shape) });
     set((state) => ({ nodes: [...state.nodes, node] }));
     return node.id;
   },
@@ -658,6 +692,10 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     set((state) => ({
       nodes: state.nodes.map((n) => {
         if (n.id !== id) return n;
+        // a text sent without its styles replaced them; styles sent are made sound
+        // for the text they came with (#282) — before the box is sized around them
+        const styled = <D extends DiagramNode["data"]>(d: D): D =>
+          withTextStyles(d, fitNodeTextStyles(n.data, d, patch));
         const data = { ...n.data, ...patch };
         // the glyph and the box decorations follow the shape, same rule as
         // the bridge (#9, #160)
@@ -681,11 +719,12 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
             columns: "columns" in patch ? sanitizeEntityColumns(data.columns) : data.columns,
           };
           if (cleaned.columns === undefined) delete cleaned.columns;
+          const entity = styled(cleaned);
           return {
             ...n,
-            data: cleaned,
-            width: entityNodeWidth(cleaned, base.width ?? 0),
-            height: Math.max(base.height ?? 0, entityNodeHeight(cleaned.columns)),
+            data: entity,
+            width: entityNodeWidth(entity, base.width ?? 0),
+            height: Math.max(base.height ?? 0, entityNodeHeight(entity.columns)),
           };
         }
         if (data.shape !== "class") {
@@ -695,17 +734,17 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
           for (const key of ["stereotype", "isAbstract", "attributes", "methods"] as const) {
             if (key in patch) delete data[key];
           }
-          return { ...n, data, ...base };
+          return { ...n, data: styled(data), ...base };
         }
         // the inspector hands over raw split lines, and an agent can send
         // anything — clean here so nothing unrenderable reaches the store
-        const cleaned = {
+        const cleaned = styled({
           ...data,
           stereotype: "stereotype" in patch ? sanitizeStereotype(data.stereotype) : data.stereotype,
           attributes:
             "attributes" in patch ? sanitizeClassMembers(data.attributes) : data.attributes,
           methods: "methods" in patch ? sanitizeClassMembers(data.methods) : data.methods,
-        };
+        });
         // the box must not end up smaller than the members it now holds
         return {
           ...n,
@@ -724,9 +763,13 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
 
   updateEdgeDataLive: (id, patch) => {
     set((state) => ({
-      edges: state.edges.map((e) =>
-        e.id === id ? { ...e, data: { variant: "solid", arrow: true, ...e.data, ...patch } } : e,
-      ),
+      edges: state.edges.map((e) => {
+        if (e.id !== id) return e;
+        const data: DiagramEdgeData = { variant: "solid", arrow: true, ...e.data, ...patch };
+        // a label sent without its styles replaced them (#282)
+        return { ...e, data: withTextStyles(data, fitEdgeTextStyles(e.data, data, patch)) };
+      }),
+      // the labels' styles are the line's own — never the next line's (#282)
       lastEdgeStyle: { ...state.lastEdgeStyle, ...pickEdgeStyle(patch) },
     }));
   },
@@ -756,6 +799,8 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
                 labelEnd: data.labelStart,
                 labelT: data.labelT !== undefined ? 1 - data.labelT : undefined,
                 waypoints: data.waypoints ? [...data.waypoints].reverse() : undefined,
+                // a label's style travels with it (#282)
+                ...(data.textStyles ? { textStyles: reversedEdgeTextStyles(data.textStyles) } : {}),
               }
             : data,
         };
@@ -1148,6 +1193,38 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     }));
   },
 
+  applyTextStyles: (changes, remember) => {
+    const { nodes, edges, textSizes } = get();
+    // the parts given, by owner and id — a later change to a part wins
+    const given = { node: new Map<string, object>(), edge: new Map<string, object>() };
+    for (const c of changes) {
+      given[c.owner].set(c.id, { ...given[c.owner].get(c.id), [c.part]: c.style });
+    }
+    let changed = false;
+    const nextNodes = nodes.map((n) => {
+      const textStyles = given.node.get(n.id);
+      if (!textStyles) return n;
+      const styles = fitNodeTextStyles(n.data, n.data, { textStyles });
+      if (sameJson(styles, n.data.textStyles)) return n;
+      changed = true;
+      return { ...n, data: withTextStyles(n.data, styles) };
+    });
+    const nextEdges = edges.map((e): DiagramEdge => {
+      const textStyles = given.edge.get(e.id);
+      if (!textStyles) return e;
+      const data: DiagramEdgeData = { variant: "solid", arrow: true, ...e.data };
+      const styles = fitEdgeTextStyles(data, data, { textStyles });
+      if (sameJson(styles, e.data?.textStyles)) return e;
+      changed = true;
+      return { ...e, data: withTextStyles(data, styles) };
+    });
+    const nextSizes = remember ? mergeTextSizes(textSizes, remember) : textSizes;
+    if (!changed && nextSizes === textSizes) return;
+    // a new remembered size alone is kept, but is no step to undo
+    if (changed) get().commit();
+    set({ ...(changed ? { nodes: nextNodes, edges: nextEdges } : {}), textSizes: nextSizes });
+  },
+
   setNodeZ: (nodeIds, to) => {
     if (nodeIds.length === 0) return;
     const { nodes } = get();
@@ -1293,6 +1370,8 @@ const diagramState: StateCreator<DiagramState> = (set, get) => ({
     resnapAllMessages(get);
     set({
       title: doc.title ?? "Untitled Diagram",
+      // the sizes the document remembers (#282), made sound like the rest of it
+      textSizes: normalizeTextSizes(doc.textSizes),
       // history starts over with the document
       past: [],
       future: [],

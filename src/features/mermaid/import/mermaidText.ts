@@ -27,9 +27,10 @@ const decodeEntities = (html: string): string => {
   return decoder.value;
 };
 
-export const decodeLabel = (text: string | undefined): string =>
+/** `decodeLabel` without the trim — for a piece of a label (#282) */
+export const decodeText = (text: string): string =>
   decodeEntities(
-    (text ?? "")
+    text
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(FORMATTING, "")
       // Mermaid's sentinels, and the `#…;` codes in case a path skipped them
@@ -41,7 +42,9 @@ export const decodeLabel = (text: string | undefined): string =>
       .replace(/#(\d+|[a-z]\w*);/gi, (whole, code: string, offset: number, all: string) =>
         all[offset - 1] === "&" ? whole : /^\d/.test(code) ? `&#${code};` : `&${code};`,
       ),
-  ).trim();
+  );
+
+export const decodeLabel = (text: string | undefined): string => decodeText(text ?? "").trim();
 
 type Rgb = [number, number, number];
 
@@ -102,4 +105,19 @@ export const paletteFromStyles = (styles: readonly string[]): PaletteColor | nul
     }
   }
   return best.color;
+};
+
+/**
+ * The px a Mermaid `font-size` sets (#282, #274 D13): the last one wins, as
+ * in CSS, and one in another unit (`em`, `%`) is a size this cannot read.
+ * Undefined when the styles set none in px.
+ */
+export const fontSizeFromStyles = (styles: readonly string[]): number | undefined => {
+  let px: number | undefined;
+  for (const style of styles) {
+    const value = style.match(/^\s*font-size\s*:\s*(.+?)\s*;?\s*$/i)?.[1];
+    if (value !== undefined)
+      px = /^\d+(\.\d+)?px$/i.test(value) ? Number.parseFloat(value) : undefined;
+  }
+  return px;
 };

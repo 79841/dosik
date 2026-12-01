@@ -14,12 +14,16 @@ import type {
   ShapeKind,
 } from "../types";
 import type { IconId } from "../iconIds";
+import type { TextSizes } from "../textStyle";
 import type { RevealRequest } from "./reveal";
+import type { TextStyleChange } from "./textStyles";
 
 export interface Snapshot {
   title: string;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
+  /** the remembered sizes (#282) — an undo of a style change takes them back with it */
+  textSizes: TextSizes;
 }
 
 /** one undo step: the document — a diagram is one canvas (#229 D1) */
@@ -29,6 +33,12 @@ export interface DiagramState {
   title: string;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
+  /**
+   * The size last given to each kind of text (#282 E6) — the document's,
+   * saved with it. A shape or line the user makes takes it; a paste, a
+   * duplicate, an agent's op and a file do not. `{}`: every text at its own.
+   */
+  textSizes: TextSizes;
   /** external file the document came from (Open) — never set together with `projectId` */
   filePath: string | null;
   /**
@@ -178,6 +188,13 @@ export interface DiagramState {
   setNodeZ: (nodeIds: string[], to: "front" | "back") => void;
   /** recolours every listed node in one undo step (#159) */
   setNodesColor: (nodeIds: string[], color: PaletteColor) => void;
+  /**
+   * Sets the style of each listed text (#282), made sound for it — a part its
+   * shape does not draw, or an unknown id, is left alone — and lays `remember`
+   * over the remembered sizes (M forgets a kind). One undo step for all of it;
+   * none when no style changed (a new remembered size alone is kept without one).
+   */
+  applyTextStyles: (changes: readonly TextStyleChange[], remember?: TextSizes) => void;
   /**
    * Adds an image node (#8) with an already-validated data URL, at `position`
    * (top-left) and `size`, linked to `original` — the file it came from — when

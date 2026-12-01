@@ -8,7 +8,8 @@ import { diagramDocErrors } from "./opValidation";
 import type { DiagramState } from "./state";
 
 /**
- * A diagram is one canvas (#229 D1): `{version: 1, title, nodes, edges}`.
+ * A diagram is one canvas (#229 D1): `{version: 1, title, nodes, edges}`,
+ * and the sizes it remembers when it has some (`textSizes`, #282).
  * What a file is checked against before it opens, how a load leaves it, and
  * what goes back to disk. Multi-page documents (v2, #7) were never shipped:
  * they are refused wherever they turn up, never migrated (D2).
@@ -61,24 +62,32 @@ export const normalizeDoc = (
  * (#218): a deep copy without selection or live-UI fields. Always v1.
  */
 export const documentFile = (
-  state: Pick<DiagramState, "title" | "nodes" | "edges">,
+  state: Pick<DiagramState, "title" | "nodes" | "edges"> & Partial<Pick<DiagramState, "textSizes">>,
 ): DiagramDoc => {
-  const snapshot = cloneSnapshot({ title: state.title, nodes: state.nodes, edges: state.edges });
+  const snapshot = cloneSnapshot({
+    title: state.title,
+    nodes: state.nodes,
+    edges: state.edges,
+    textSizes: state.textSizes ?? {},
+  });
   return {
     version: 1,
     title: state.title,
     nodes: snapshot.nodes.map(withoutRuntimeFields),
     edges: snapshot.edges,
+    // the remembered sizes (#282) — a diagram that has none writes no field
+    ...(Object.keys(snapshot.textSizes).length > 0 ? { textSizes: snapshot.textSizes } : {}),
   };
 };
 
 /**
  * Whether anything the file or the bridge carries may have changed between
- * two store states — the title, the nodes or the edges. Selection and
- * measurement churn rewrite `nodes` too; callers that write compare bytes
- * after this.
+ * two store states — the title, the nodes, the edges or the remembered
+ * sizes. Selection and measurement churn rewrite `nodes` too; callers that
+ * write compare bytes after this.
  */
 export const documentMayHaveChanged = (
-  a: Pick<DiagramState, "title" | "nodes" | "edges">,
-  b: Pick<DiagramState, "title" | "nodes" | "edges">,
-): boolean => a.nodes !== b.nodes || a.edges !== b.edges || a.title !== b.title;
+  a: Pick<DiagramState, "title" | "nodes" | "edges" | "textSizes">,
+  b: Pick<DiagramState, "title" | "nodes" | "edges" | "textSizes">,
+): boolean =>
+  a.nodes !== b.nodes || a.edges !== b.edges || a.title !== b.title || a.textSizes !== b.textSizes;

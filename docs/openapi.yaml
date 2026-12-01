@@ -322,6 +322,81 @@ components:
       properties:
         x: { type: number }
         y: { type: number }
+    TextSize:
+      description: >-
+        A text's size: a step from that text's own size, `M` — a shape's name 12px (a text
+        shape's 13, a fragment's condition 11), a description 11, class and entity rows 11.5,
+        a line's labels 11. `S` is M−2, `L` M×4/3 rounded, `XL` M×2. Or px, a whole number
+        8–96. A size from a file outside the range is brought into it.
+      oneOf:
+        - type: string
+          enum: [S, M, L, XL]
+        - type: integer
+          minimum: 8
+          maximum: 96
+    TextSpan:
+      type: object
+      description: >-
+        Marks for part of a text, over the whole text's marks. `from`–`to` are UTF-16 offsets
+        into the text as stored (`to` excluded); a field kept as rows (attributes, methods,
+        columns) counts as its rows joined with "\n". Where spans overlap, the later one wins.
+      required: [from, to]
+      properties:
+        from: { type: integer, minimum: 0 }
+        to: { type: integer, minimum: 0, description: "Greater than `from`, at most the text's length — a span outside the text is rejected." }
+        bold: { type: boolean }
+        italic: { type: boolean }
+        strike: { type: boolean, description: Strikethrough }
+        size: { $ref: "#/components/schemas/TextSize" }
+    TextStyle:
+      type: object
+      description: >-
+        How one text is drawn: marks for the whole text (bold, italic, strikethrough, size)
+        and spans over parts of it. No marks (`{}`) is the plain text. Stored made sound —
+        spans that say what the whole text says, or say nothing, are dropped; touching
+        ones that say the same are joined.
+      properties:
+        bold: { type: boolean }
+        italic: { type: boolean }
+        strike: { type: boolean, description: Strikethrough }
+        size: { $ref: "#/components/schemas/TextSize" }
+        spans:
+          type: array
+          items: { $ref: "#/components/schemas/TextSpan" }
+    NodeTextStyles:
+      type: object
+      description: >-
+        Styles of a node's texts, by field. A shape takes the ones it draws: its `label`
+        (every shape but an image — the label is its alt text — and an anchor), a box
+        shape's `description`, a class's `attributes` and `methods`, an entity's `columns`.
+        A style for a text the shape does not draw is rejected. Badges and stereotypes take
+        none. A text with no text yet may still carry whole-text marks.
+      properties:
+        label: { $ref: "#/components/schemas/TextStyle" }
+        description: { $ref: "#/components/schemas/TextStyle" }
+        attributes: { $ref: "#/components/schemas/TextStyle" }
+        methods: { $ref: "#/components/schemas/TextStyle" }
+        columns: { $ref: "#/components/schemas/TextStyle" }
+    EdgeTextStyles:
+      type: object
+      description: Styles of a line's labels, by field.
+      properties:
+        label: { $ref: "#/components/schemas/TextStyle" }
+        labelStart: { $ref: "#/components/schemas/TextStyle" }
+        labelEnd: { $ref: "#/components/schemas/TextStyle" }
+    TextSizes:
+      type: object
+      description: >-
+        The size the app last gave each kind of text in this diagram — a shape's name
+        (`name`), a `description`, a class's or entity's rows (`row`), a line's labels
+        (`lineLabel`). Shapes and lines the user makes in the app start at it; ops, pastes
+        and Mermaid imports do not. A kind left out is at its own size. Read with
+        `GET /api/diagram`; `set_diagram` leaves it as it was.
+      properties:
+        name: { $ref: "#/components/schemas/TextSize" }
+        description: { $ref: "#/components/schemas/TextSize" }
+        row: { $ref: "#/components/schemas/TextSize" }
+        lineLabel: { $ref: "#/components/schemas/TextSize" }
     NodeInput:
       type: object
       description: Node fields for add_node. `id` is generated when omitted; shape defaults to `rect` and color to `mono`.
@@ -349,6 +424,9 @@ components:
         src:
           type: string
           description: "Required with `shape: image`, rejected on other shapes. A base64 data URL of a png, jpeg, gif or webp picture (`data:image/png;base64,…`), at most 1.5 MB decoded. The picture fills the node; its label is not drawn (it is the alt text, used in Markdown/Mermaid). Size the node to the picture's proportions. An `elided:…` placeholder from `GET /api/diagram` is refused here — it stands for a picture already on some node."
+        textStyles:
+          $ref: "#/components/schemas/NodeTextStyles"
+          description: "Sizes and bold / italic / strikethrough of the texts, e.g. `{label: {bold: true, spans: [{from: 0, to: 4, size: L}]}}`. Spans lie on the text as the node keeps it — a description is trimmed, blank rows are dropped. The shape does not grow for a bigger size — give it room."
         x: { type: number, default: 0 }
         y: { type: number, default: 0 }
         width: { type: number }
@@ -381,6 +459,9 @@ components:
         src:
           type: string
           description: "Only valid when the node is (or becomes) `shape: image` — a new picture, same rules as add_node. A node cannot become an image without one; one turned into another shape drops its picture. A new picture, or another shape, drops the node's link to the file it came from (`original`). The node's own `elided:…` placeholder (from `GET /api/diagram`) means \"keep the picture\"."
+        textStyles:
+          $ref: "#/components/schemas/NodeTextStyles"
+          description: "Each text given replaces that text's style (`{}` makes it plain); the texts left out keep theirs. A text sent in this op without its style loses its style — a new `label` alone is plain text. A shape turned into one that does not draw a text drops that text's style. Spans are checked against the texts as the node ends."
         x: { type: number }
         y: { type: number }
         width: { type: number }
@@ -463,6 +544,9 @@ components:
         waypoints:
           type: array
           items: { $ref: "#/components/schemas/Point" }
+        textStyles:
+          $ref: "#/components/schemas/EdgeTextStyles"
+          description: "Sizes and bold / italic / strikethrough of the labels. On update_edge each label given replaces that label's style (`{}` makes it plain) and the others keep theirs — but a label sent without its style loses its style. The line's own: the app never carries it to the next line drawn."
     EdgeInput:
       allOf:
         - type: object
@@ -720,6 +804,9 @@ components:
         edges:
           type: array
           items: { type: object }
+        textSizes:
+          $ref: "#/components/schemas/TextSizes"
+          description: Present when the diagram remembers a size. Nodes and edges carry their texts' styles as `data.textStyles` (`NodeTextStyles`, `EdgeTextStyles`).
     OpsResult:
       type: object
       properties:

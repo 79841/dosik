@@ -4,6 +4,7 @@ import { effectiveMarkerEnd, effectiveMarkerStart } from "../edgeUtils";
 import type { DiagramEdge, DiagramEdgeData, DiagramNode, EdgeStylePatch } from "../types";
 import { pickHandles } from "./nodeFactory";
 import { LEGACY_DEFAULT_EDGE_WIDTH } from "./opValidation";
+import { normalizeEdgeTextStyles, withTextStyles } from "./textStyles";
 
 export const normalizeEdge = (raw: DiagramEdge, nodes: DiagramNode[]): DiagramEdge => {
   let { sourceHandle, targetHandle } = raw;
@@ -25,13 +26,17 @@ export const normalizeEdge = (raw: DiagramEdge, nodes: DiagramNode[]): DiagramEd
     type: "labeled",
     sourceHandle,
     targetHandle,
-    data: {
-      ...data,
-      variant: data.variant ?? "solid",
-      arrow: data.arrow ?? true,
-      markerEnd: effectiveMarkerEnd(data),
-      markerStart: effectiveMarkerStart(data),
-    },
+    // the labels' styles made sound for them (#282)
+    data: withTextStyles(
+      {
+        ...data,
+        variant: data.variant ?? "solid",
+        arrow: data.arrow ?? true,
+        markerEnd: effectiveMarkerEnd(data),
+        markerStart: effectiveMarkerStart(data),
+      },
+      normalizeEdgeTextStyles(data),
+    ),
   };
 };
 

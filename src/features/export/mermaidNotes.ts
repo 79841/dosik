@@ -1,5 +1,15 @@
 import { COLOR_TOKENS } from "../../shared/lib/palette";
-import type { DiagramNode } from "../../shared/lib/types";
+import {
+  defaultTextPx,
+  type EdgeStyledPart,
+  type NodeStyledPart,
+  normalizeTextSize,
+  sizePx,
+  type TextRunLine,
+  textRuns,
+} from "../../shared/lib/textStyle";
+import type { DiagramEdge, DiagramNode, ShapeNodeData } from "../../shared/lib/types";
+import { flowchartMarkdown } from "./mermaidEscape";
 
 /**
  * What a Mermaid export could not carry, said in the export itself (#194):
@@ -30,12 +40,72 @@ export const omittedFrom = (code: string): string[] =>
 /**
  * A shape's colour as a Mermaid `style` line — the light palette, the one an
  * exported file is read in. The default grey (`mono`) is close to Mermaid's
- * own look already and gets no line.
+ * own look already and gets no colour. `fontPx`, where the diagram takes it,
+ * adds the name's size to the same line (#274 D13); a shape with neither gets
+ * no line.
  */
-export const colorStyles = (nodes: DiagramNode[], ids: Map<string, string>): string[] =>
+export const styleLines = (
+  nodes: DiagramNode[],
+  ids: Map<string, string>,
+  fontPx?: (node: DiagramNode) => number | undefined,
+): string[] =>
   nodes.flatMap((node) => {
     const id = ids.get(node.id);
-    if (!id || node.data.color === "mono" || !COLOR_TOKENS[node.data.color]) return [];
-    const { fill, stroke, text } = COLOR_TOKENS[node.data.color];
-    return [`    style ${id} fill:${fill},stroke:${stroke},color:${text}`];
+    if (!id) return [];
+    const parts: string[] = [];
+    const token = node.data.color === "mono" ? undefined : COLOR_TOKENS[node.data.color];
+    if (token) parts.push(`fill:${token.fill}`, `stroke:${token.stroke}`, `color:${token.text}`);
+    const px = fontPx?.(node);
+    if (px !== undefined) parts.push(`font-size:${px}px`);
+    return parts.length > 0 ? [`    style ${id} ${parts.join(",")}`] : [];
   });
+
+/** a shape's name size in px, when it is not the shape's own — a flowchart's `font-size` (#282) */
+export const namePx = (node: DiagramNode): number | undefined => {
+  const m = defaultTextPx(node.data.shape, "label");
+  const px = sizePx(normalizeTextSize(node.data.textStyles?.label?.size), m);
+  return px === m ? undefined : px;
+};
+
+const NODE_TEXT: Record<NodeStyledPart, (data: ShapeNodeData) => string | undefined> = {
+  label: (d) => d.label,
+  description: (d) => d.description,
+  attributes: (d) => d.attributes?.join("\n"),
+  methods: (d) => d.methods?.join("\n"),
+  columns: (d) => d.columns?.join("\n"),
+};
+
+/** whether any letter is drawn other than plain at `px` */
+const offPlain = (lines: TextRunLine[], px: number): boolean =>
+  lines.some((line) => line.runs.some((r) => r.bold || r.italic || r.strike || r.px !== px));
+
+/**
+ * Whether a shape's text is styled (#282) — any bold, italic or strikethrough
+ * letter, or a size other than the text's own. An empty text has nothing to lose.
+ */
+export const nodeTextStyled = (node: DiagramNode, part: NodeStyledPart): boolean => {
+  const m = defaultTextPx(node.data.shape, part);
+  return offPlain(textRuns(NODE_TEXT[part](node.data) ?? "", node.data.textStyles?.[part], m), m);
+};
+
+export const edgeTextStyled = (edge: DiagramEdge, part: EdgeStyledPart): boolean => {
+  const m = defaultTextPx("edge", part);
+  return offPlain(textRuns(edge.data?.[part] ?? "", edge.data?.textStyles?.[part], m), m);
+};
+
+/**
+ * Whether a flowchart name loses some of its style (#282): its bold and
+ * italic go in a Markdown string and its whole size in its `style` line, but
+ * strikethrough, a word's own size, and bold and italic that overlap where
+ * Markdown cannot write them have nowhere to go.
+ */
+export const nameStyleLost = (node: DiagramNode): boolean => {
+  const style = node.data.textStyles?.label;
+  const m = defaultTextPx(node.data.shape, "label");
+  const whole = sizePx(normalizeTextSize(style?.size), m);
+  return (
+    textRuns(node.data.label, style, m).some((line) =>
+      line.runs.some((r) => r.strike || r.px !== whole),
+    ) || flowchartMarkdown(node.data.label, style, "")?.lost === true
+  );
+};

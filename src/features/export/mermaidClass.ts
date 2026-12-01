@@ -3,9 +3,10 @@ import {
   effectiveMarkerEnd,
   effectiveMarkerStart,
 } from "../../shared/lib/edgeUtils";
+import { EDGE_STYLED_PARTS } from "../../shared/lib/textStyle";
 import type { DiagramDoc, MarkerShape } from "../../shared/lib/types";
 import { flowchartLabel } from "./mermaidEscape";
-import { colorStyles, withOmittedNote } from "./mermaidNotes";
+import { edgeTextStyled, nodeTextStyled, styleLines, withOmittedNote } from "./mermaidNotes";
 
 /**
  * A class diagram as Mermaid's classDiagram (#194 feedback). Before, it fell
@@ -51,6 +52,9 @@ const member = (line: string): string =>
     .replace(/\}/g, ")")
     .replace(/%%/g, "% %");
 
+/** the texts a class writes: its name and its members */
+const CLASS_TEXTS = ["label", "attributes", "methods"] as const;
+
 /** a cardinality between quotes: no quote of its own, one line */
 const cardinality = (text: string | undefined): string =>
   text?.trim() ? ` "${text.trim().replace(/["\r\n]/g, "")}"` : "";
@@ -71,6 +75,18 @@ export const toMermaidClass = (
   // annotation — the «abstract» under a stereotype is not in the picture
   if (classes.some((n) => n.data.stereotype && n.data.isAbstract)) {
     omitted.push("abstract shown with a stereotype");
+  }
+  // classDiagram has no per-text style (#282)
+  if (
+    classes.some((n) => CLASS_TEXTS.some((part) => nodeTextStyled(n, part))) ||
+    doc.edges.some(
+      (e) =>
+        ids.has(e.source) &&
+        ids.has(e.target) &&
+        EDGE_STYLED_PARTS.some((part) => edgeTextStyled(e, part)),
+    )
+  ) {
+    omitted.push("text styles");
   }
 
   const lines = ["classDiagram"];
@@ -115,6 +131,6 @@ export const toMermaidClass = (
     );
   }
 
-  lines.push(...colorStyles(classes, ids));
+  lines.push(...styleLines(classes, ids));
   return withOmittedNote(lines, "classDiagram", omitted).join("\n");
 };

@@ -76,6 +76,7 @@ describe("document slice (#218 D2)", () => {
       "title",
       "nodes",
       "edges",
+      "textSizes",
       "past",
       "future",
       "filePath",

@@ -178,6 +178,7 @@ describe("Undo history does not duplicate images (#155)", () => {
         title: "t",
         nodes: [imageNode("i", PNG)],
         edges: [],
+        textSizes: {},
       });
       expect(snap.nodes[0].data.src).toBe(PNG);
     } finally {

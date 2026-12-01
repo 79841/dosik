@@ -18,6 +18,7 @@ export const DOC_KEYS = [
   "title",
   "nodes",
   "edges",
+  "textSizes",
   "past",
   "future",
   "filePath",

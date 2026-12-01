@@ -68,10 +68,10 @@ describe("Store — one canvas (#229 D1·D2, T17)", () => {
     expect(store().projectId).toBeNull();
   });
 
-  it("undo/redo snapshot the title, nodes, and edges", () => {
+  it("undo/redo snapshot the title, nodes, edges and remembered text sizes", () => {
     store().applyOps([add("b"), { op: "set_title", title: "Two" }]);
     expect(store().past).toHaveLength(1);
-    expect(Object.keys(store().past[0]!).sort()).toEqual(["edges", "nodes", "title"]);
+    expect(Object.keys(store().past[0]!).sort()).toEqual(["edges", "nodes", "textSizes", "title"]);
     store().undo();
     expect(ids()).toEqual(["a"]);
     expect(store().title).toBe("Start");

@@ -735,7 +735,7 @@ export const pruneUnlisted = (listed: ReadonlySet<string>): void => {
  */
 
 /** a tab's document as the file and the bridge carry it */
-const fileBytes = (doc: Pick<DocSnapshot, "title" | "nodes" | "edges">): string =>
+const fileBytes = (doc: Pick<DocSnapshot, "title" | "nodes" | "edges" | "textSizes">): string =>
   serializeProject(documentFile(doc));
 
 /** the read tab showing `source` — the active one or one kept as a snapshot */
@@ -764,6 +764,7 @@ const takeFromDisk = (id: string, fresh: DocSnapshot): boolean => {
       title: fresh.title,
       nodes: fresh.nodes,
       edges: fresh.edges,
+      textSizes: fresh.textSizes,
       // id-keyed state of the document it replaced, as a load clears it
       touched: {},
       editRequestId: null,
@@ -784,6 +785,7 @@ const takeFromDisk = (id: string, fresh: DocSnapshot): boolean => {
       title: fresh.title,
       nodes: fresh.nodes,
       edges: fresh.edges,
+      textSizes: fresh.textSizes,
       past,
       future: [],
       enteredGroup: null,

@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 
 import type { IconId } from "./iconIds";
+import type { EdgeTextStyles, NodeTextStyles, TextSizes } from "./textStyle";
 
 export type ShapeKind =
   | "rect"
@@ -96,6 +97,8 @@ export interface ShapeNodeData extends Record<string, unknown> {
   badge?: string;
   /** box shapes only: a smaller line (or lines) under the label (#160) */
   description?: string;
+  /** sizes and bold / italic / strikethrough of the shape's texts — see textStyle.ts (#282) */
+  textStyles?: NodeTextStyles;
 }
 
 export type DiagramNode = Node<ShapeNodeData, "shape">;
@@ -159,6 +162,8 @@ export interface DiagramEdgeData extends Record<string, unknown> {
    * spreads stacked loops apart (#99).
    */
   selfLoopWidth?: number;
+  /** sizes and bold / italic / strikethrough of the labels — see textStyle.ts (#282) */
+  textStyles?: EdgeTextStyles;
 }
 
 export type DiagramEdge = Edge<DiagramEdgeData, "labeled">;
@@ -172,6 +177,8 @@ export interface DiagramDoc {
   title: string;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
+  /** the size last given to each kind of text — new shapes and lines take it (#282) */
+  textSizes?: TextSizes;
 }
 
 /** Style fields an agent (or the inspector) may set on an edge. */
@@ -211,6 +218,8 @@ export type AgentOp =
         src?: string;
         /** shape "entity" only — one raw column line per row, e.g. "id uuid PK" */
         columns?: string[];
+        /** styles of the texts the shape draws (#282) */
+        textStyles?: NodeTextStyles;
         x: number;
         y: number;
         width?: number;
@@ -251,6 +260,8 @@ export type AgentOp =
         /** class only — one raw signature line per member */
         attributes: string[];
         methods: string[];
+        /** each part given replaces that text's style; a text sent without one loses its own (#282) */
+        textStyles: NodeTextStyles;
       }>;
     }
   | { op: "delete_node"; id: string }
@@ -260,12 +271,14 @@ export type AgentOp =
         id?: string;
         source: string;
         target: string;
+        /** the labels' styles (#282) — the line's own, never remembered for the next line */
+        textStyles?: EdgeTextStyles;
       } & EdgeStylePatch;
     }
   | {
       op: "update_edge";
       id: string;
-      set: EdgeStylePatch;
+      set: EdgeStylePatch & { textStyles?: EdgeTextStyles };
     }
   | { op: "delete_edge"; id: string }
   | {

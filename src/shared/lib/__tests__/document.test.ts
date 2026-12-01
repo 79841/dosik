@@ -85,12 +85,15 @@ describe("Document module (#229 D1·D2, T16)", () => {
     expect(file.nodes[0]).not.toHaveProperty("measured");
   });
 
-  it("documentMayHaveChanged — looks only at the title, nodes, and edges", () => {
+  it("documentMayHaveChanged — looks only at the title, nodes, edges and remembered sizes", () => {
     const a = useDiagramStore.getState();
     const same = { ...a, touched: { x: 1 }, docVersion: a.docVersion + 1 } as DiagramState;
     expect(documentMayHaveChanged(a, same)).toBe(false);
     expect(documentMayHaveChanged(a, { ...a, title: "Other" } as DiagramState)).toBe(true);
     expect(documentMayHaveChanged(a, { ...a, nodes: [...a.nodes] } as DiagramState)).toBe(true);
     expect(documentMayHaveChanged(a, { ...a, edges: [...a.edges] } as DiagramState)).toBe(true);
+    expect(documentMayHaveChanged(a, { ...a, textSizes: { name: "L" } } as DiagramState)).toBe(
+      true,
+    );
   });
 });

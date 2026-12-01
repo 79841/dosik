@@ -44,6 +44,7 @@ export const cloneSnapshot = (s: Snapshot): Snapshot => ({
   title: s.title,
   nodes: withoutSelection(cloneNodes(s.nodes)),
   edges: withoutSelection(deepClone(s.edges)),
+  textSizes: { ...s.textSizes },
 });
 
 /**
@@ -59,7 +60,7 @@ export const restoreSnapshot = (
   const edgeIds = new Set(live.edges.filter((e) => e.selected).map((e) => e.id));
   if (nodeIds.size === 0 && edgeIds.size === 0) return snapshot;
   return {
-    title: snapshot.title,
+    ...snapshot,
     nodes: snapshot.nodes.map((n) => (nodeIds.has(n.id) ? { ...n, selected: true } : n)),
     edges: snapshot.edges.map((e) => (edgeIds.has(e.id) ? { ...e, selected: true } : e)),
   };

@@ -2,6 +2,12 @@ import { imageSrcError } from "../imageData";
 import { MAX_BADGE, MAX_DESCRIPTION } from "../nodeDecor";
 import { LIFELINE_HEADER_H, PALETTE_COLORS, SHAPE_KINDS } from "../palette";
 import { ICON_IDS } from "../iconIds";
+import {
+  EDGE_STYLED_PARTS,
+  type EdgeTextStyles,
+  NODE_STYLED_PARTS,
+  textStyleErrors,
+} from "../textStyle";
 import type {
   DiagramDoc,
   FragmentKind,
@@ -60,10 +66,52 @@ const checkLabel = (v: unknown, field: string): string | null => {
   return null;
 };
 
-/** Field checks shared by add_node's node and update_node's set. */
+/**
+ * What is wrong with the `textStyles` an agent sent (#282): an object of
+ * known parts, each a sound style. `path` is where it sat in the op
+ * (`node.textStyles`), so a message points at the field.
+ */
+export const textStylesErrors = (
+  value: unknown,
+  parts: readonly string[],
+  path: string,
+): string[] => {
+  if (value === undefined) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return [`${path} must be an object`];
+  }
+  return Object.entries(value).flatMap(([part, style]) =>
+    parts.includes(part)
+      ? textStyleErrors(style, `${path}.${part}`)
+      : [`${path}.${part} is not a styled text (${parts.join(", ")})`],
+  );
+};
+
+/**
+ * What is wrong with a style's spans for the text they lie on: each must run
+ * forwards and end within it. Checked once the text is known — an edit may
+ * send the text and its spans together. The style itself is sound
+ * (`textStylesErrors` passed).
+ */
+export const textSpanErrors = (text: string, style: unknown, path: string): string[] => {
+  const spans = (style as { spans?: { from: number; to: number }[] } | undefined)?.spans ?? [];
+  return spans.flatMap((span, i) => {
+    if (span.to <= span.from) return [`${path}.spans[${i}].to must be greater than from`];
+    if (span.to > text.length) {
+      return [`${path}.spans[${i}] runs past the text (${text.length} characters)`];
+    }
+    return [];
+  });
+};
+
+/** Field checks shared by add_node's node and update_node's set — `at` names which, for paths. */
 export const nodeFieldErrors = (
   raw: Record<string, unknown>,
-  { requireLabel, allowClear = false }: { requireLabel: boolean; allowClear?: boolean },
+  {
+    requireLabel,
+    allowClear = false,
+    at = "node",
+  }: { requireLabel: boolean; allowClear?: boolean; at?: "node" | "set" },
 ): string[] => {
   const errors: string[] = [];
   if (requireLabel && typeof raw.label !== "string") errors.push("label (string) is required");
@@ -114,6 +162,7 @@ export const nodeFieldErrors = (
     const error = activationsError(raw.activations);
     if (error) errors.push(error);
   }
+  errors.push(...textStylesErrors(raw.textStyles, NODE_STYLED_PARTS, `${at}.textStyles`));
   return errors;
 };
 
@@ -236,8 +285,16 @@ const EDGE_STYLE_KEYS = [
  */
 export const LEGACY_DEFAULT_EDGE_WIDTH = 1.6;
 
-/** Validates edge style fields and returns [errors, sanitized-known-fields-only]. */
-export const edgeStyleErrors = (raw: Record<string, unknown>): [string[], EdgeStylePatch] => {
+/**
+ * Validates edge style fields and returns [errors, sanitized-known-fields-only,
+ * the labels' styles]. The styles are the line's own, kept out of the style
+ * patch — that one is what the app remembers for the next line (#282).
+ * `at` names where the fields sat, for the styles' paths.
+ */
+export const edgeStyleErrors = (
+  raw: Record<string, unknown>,
+  at: "edge" | "set" = "edge",
+): [string[], EdgeStylePatch, EdgeTextStyles | undefined] => {
   const errors: string[] = [];
   const patch: Record<string, unknown> = {};
 
@@ -283,7 +340,8 @@ export const edgeStyleErrors = (raw: Record<string, unknown>): [string[], EdgeSt
     )
       errors.push(`waypoints must be up to ${MAX_WAYPOINTS} {x,y} points with finite coordinates`);
   }
-  return [errors, patch as EdgeStylePatch];
+  errors.push(...textStylesErrors(raw.textStyles, EDGE_STYLED_PARTS, `${at}.textStyles`));
+  return [errors, patch as EdgeStylePatch, raw.textStyles as EdgeTextStyles | undefined];
 };
 
 /**

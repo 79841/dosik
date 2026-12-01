@@ -7,7 +7,7 @@ import {
 } from "../../shared/lib/edgeUtils";
 import { visibleActivation, visibleDestroyY } from "../../shared/lib/store/opValidation";
 import { sequenceLabel } from "./mermaidEscape";
-import { withOmittedNote } from "./mermaidNotes";
+import { edgeTextStyled, nodeTextStyled, withOmittedNote } from "./mermaidNotes";
 import type { DiagramDoc, DiagramEdge, DiagramNode } from "../../shared/lib/types";
 
 /**
@@ -142,6 +142,12 @@ export const toMermaidSequence = (doc: DiagramDoc, ids: Map<string, string>): st
   // sequenceDiagram has no per-participant style
   if (doc.nodes.some((n) => n.data.shape === "lifeline" && n.data.color !== "mono")) {
     dropped.push("colors");
+  }
+  if (
+    lifelines.some((n) => nodeTextStyled(n, "label")) ||
+    messages.some((m) => edgeTextStyled(m.edge, "label"))
+  ) {
+    dropped.push("text styles");
   }
   return withOmittedNote(lines, "sequenceDiagram", dropped).join("\n");
 };

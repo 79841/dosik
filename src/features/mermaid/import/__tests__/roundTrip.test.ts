@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 import { effectiveMarkerEnd, effectiveMarkerStart } from "../../../../shared/lib/edgeUtils";
 import { scratchDiagramStore } from "../../../../shared/lib/store";
 import { frameContents } from "../../../../shared/lib/store/frames";
+import {
+  defaultTextPx,
+  type NodeTextStyles,
+  normalizeTextStyle,
+  sizePx,
+  type TextStyle,
+} from "../../../../shared/lib/textStyle";
 import type { AgentOp, DiagramEdge, DiagramNode } from "../../../../shared/lib/types";
 import { toMermaid } from "../../../export/markdown";
 import { buildFragment } from "../buildFragment";
@@ -266,5 +273,82 @@ describe("Pasting exported Mermaid back gives the same diagram (#200)", () => {
     const messages = (nodes: DiagramNode[], edges: DiagramEdge[]) =>
       signature(nodes, edges).edges.sort((a, b) => (a.label ?? "").localeCompare(b.label ?? ""));
     expect(messages(back.nodes, back.edges)).toEqual(messages(doc.nodes, doc.edges));
+  });
+});
+
+describe("Pasting exported Mermaid back gives the same text styles (#282)", () => {
+  /** a name's style as it draws: a step read as the px it is for that shape */
+  const drawn = (n: DiagramNode) => {
+    const style = n.data.textStyles?.label;
+    if (!style) return undefined;
+    const { size, ...marks } = style;
+    return size === undefined
+      ? marks
+      : { ...marks, px: sizePx(size, defaultTextPx(n.data.shape, "label")) };
+  };
+  const styles = (nodes: DiagramNode[]) =>
+    Object.fromEntries(nodes.map((n) => [n.data.label, drawn(n)]));
+
+  it("flowchart — a bold word, an italic name, sized names and a bold frame title", async () => {
+    const doc = docOf([
+      { op: "add_node", node: { id: "p", label: "Payments service", shape: "rect", x: 0, y: 0 } },
+      { op: "add_node", node: { id: "q", label: "Ready?", shape: "diamond", x: 0, y: 150 } },
+      {
+        op: "add_node",
+        node: { id: "b", label: "Big one", shape: "rect", color: "blue", x: 300, y: 0 },
+      },
+      { op: "add_node", node: { id: "h", label: "Huge", shape: "text", x: 300, y: 150 } },
+      { op: "add_node", node: { id: "m", label: "Plain", shape: "rect", x: 600, y: 0 } },
+      { op: "add_edge", edge: { source: "p", target: "q", markerEnd: "arrow" } },
+      { op: "add_edge", edge: { source: "b", target: "h", markerEnd: "arrow" } },
+      {
+        op: "add_node",
+        node: { id: "f", label: "Edge", shape: "frame", x: -40, y: -40, width: 300, height: 300 },
+      },
+    ]);
+    const given: Record<string, NodeTextStyles> = {
+      p: { label: { spans: [{ from: 0, to: 8, bold: true }] } },
+      q: { label: { italic: true } },
+      b: { label: { size: 20, spans: [{ from: 0, to: 3, italic: true }] } },
+      h: { label: { size: "L" } },
+      f: { label: { bold: true } },
+    };
+    doc.nodes = doc.nodes.map((n) =>
+      given[n.id] ? { ...n, data: { ...n.data, textStyles: given[n.id] } } : n,
+    );
+    const back = buildFragment(await parseMermaid(toMermaid(doc)));
+    expect(styles(back.nodes)).toEqual(styles(doc.nodes));
+    expect(styles(back.nodes)).toMatchObject({
+      "Payments service": { spans: [{ from: 0, to: 8, bold: true }] },
+      Huge: { px: 17 },
+      Plain: undefined,
+    });
+  });
+});
+
+describe("Bold and italic come back through Mermaid's own parser as they went (#282)", () => {
+  const cases: [string, TextStyle][] = [
+    ["Payments service", { spans: [{ from: 0, to: 8, bold: true }] }],
+    ["결제 서비스는", { italic: true, spans: [{ from: 3, to: 6, bold: true }] }],
+    ["Pay now", { italic: true, spans: [{ from: 4, to: 7, bold: true }] }],
+    ["Payments", { spans: [{ from: 0, to: 3, bold: true }] }],
+    ["call(x) now", { spans: [{ from: 4, to: 7, bold: true }] }],
+    ['Is "it" <ok>?', { spans: [{ from: 3, to: 7, italic: true }] }],
+    ["snake_case *star*", { spans: [{ from: 0, to: 10, bold: true }] }],
+    ["Two\nlines here", { spans: [{ from: 4, to: 9, bold: true }] }],
+    ["C# rocks", { spans: [{ from: 0, to: 2, bold: true }] }],
+    ["Ready?", { italic: true }],
+    ["(beta) build", { spans: [{ from: 0, to: 6, italic: true }] }],
+    ["a\\b `c`", { bold: true, italic: true }],
+  ];
+
+  it.each(cases)("%j", async (label, style) => {
+    const doc = docOf([{ op: "add_node", node: { id: "a", label, shape: "rect", x: 0, y: 0 } }]);
+    doc.nodes = doc.nodes.map((n) => ({ ...n, data: { ...n.data, textStyles: { label: style } } }));
+    const code = toMermaid(doc);
+    expect(code).not.toContain("%% omitted");
+    const [back] = buildFragment(await parseMermaid(code)).nodes;
+    expect(back?.data.label).toBe(label);
+    expect(back?.data.textStyles?.label).toEqual(normalizeTextStyle(label, style));
   });
 });

@@ -110,10 +110,10 @@ fn api_info() -> serde_json::Value {
         },
         "example": { "ops": [ { "op": "add_node", "node": { "label": "Client", "x": 120, "y": 160 } } ] },
         "ops": [
-            "add_node {node:{id?,label,shape?,color?,icon?,badge?,description?,src?,x,y,width?,height?}} — icon: the glyph of shape \"icon\", or a box shape's icon above its label; badge (≤16 chars, a tag inside the top-left corner — 1–3 digits draw a step circle on the top-right corner) on box shapes and frames; description (≤300, under the label) on box shapes only; src (data URL) required with shape \"image\"; columns (\"id uuid PK\" lines) with shape \"entity\"",
-            "update_node {id,set:{label?,shape?,color?,icon?,badge?,description?,src?,columns?,x?,y?,width?,height?}} — \"\" removes a box's icon, badge or description, or a frame's badge",
+            "add_node {node:{id?,label,shape?,color?,icon?,badge?,description?,src?,textStyles?,x,y,width?,height?}} — icon: the glyph of shape \"icon\", or a box shape's icon above its label; badge (≤16 chars, a tag inside the top-left corner — 1–3 digits draw a step circle on the top-right corner) on box shapes and frames; description (≤300, under the label) on box shapes only; src (data URL) required with shape \"image\"; columns (\"id uuid PK\" lines) with shape \"entity\"; textStyles: {label?,description?,attributes?,methods?,columns?} of {bold?,italic?,strike?,size? (S|M|L|XL or px 8–96),spans?:[{from,to,…}]}",
+            "update_node {id,set:{label?,shape?,color?,icon?,badge?,description?,src?,columns?,textStyles?,x?,y?,width?,height?}} — \"\" removes a box's icon, badge or description, or a frame's badge; a text sent without its textStyles entry loses its style",
             "delete_node {id}",
-            "add_edge {edge:{id?,source,target,label?,labelStart?,labelEnd?,variant?,color?,width?,opacity?,animated?,pathStyle?,markerStart?,markerEnd?,markerSize?,waypoints?}}",
+            "add_edge {edge:{id?,source,target,label?,labelStart?,labelEnd?,variant?,color?,width?,opacity?,animated?,pathStyle?,markerStart?,markerEnd?,markerSize?,waypoints?,textStyles?}} — textStyles: {label?,labelStart?,labelEnd?}, as on add_node",
             "update_edge {id,set:{...same style fields as add_edge}}",
             "delete_edge {id}",
             "add_message {message:{id?,from,to,y,label?,variant?,markerEnd?}} — horizontal sequence message between lifelines (self-message when from==to)",

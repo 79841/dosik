@@ -28,6 +28,7 @@ import {
   sanitizeFragmentKind,
   sanitizeZ,
 } from "./opValidation";
+import { normalizeNodeTextStyles, withTextStyles } from "./textStyles";
 
 export const nodeCenter = (node: DiagramNode): { x: number; y: number } => {
   const size = DEFAULT_NODE_SIZE[node.data.shape];
@@ -127,6 +128,10 @@ export const FILE_FALLBACK: NodeFallback = { shape: "rounded", color: "violet" }
  */
 export const NEW_SHAPE_FALLBACK: NodeFallback = { shape: DEFAULT_SHAPE, color: DEFAULT_COLOR };
 
+/** `data` with `raw` styles made sound for the texts it holds — the field gone when none is left */
+const withStyles = (raw: unknown, data: DiagramNode["data"]): DiagramNode["data"] =>
+  withTextStyles(data, normalizeNodeTextStyles(data, raw));
+
 export const createShapeNode = (
   shape: ShapeKind,
   position: { x: number; y: number },
@@ -147,6 +152,8 @@ export const createShapeNode = (
     original?: string;
     /** shape "entity" only — raw column lines, cleaned here */
     columns?: string[];
+    /** styles of the texts the shape draws, made sound for them here (#282) */
+    textStyles?: unknown;
   } = {},
 ): DiagramNode => {
   const size = DEFAULT_NODE_SIZE[shape];
@@ -175,7 +182,7 @@ export const createShapeNode = (
     ...(isFragment ? { zIndex: FRAGMENT_DEFAULT_Z, style: BACKDROP_STYLE } : {}),
     // a frame (#170) goes further back still, and its title is its label
     ...(shape === "frame" ? { zIndex: FRAME_DEFAULT_Z, style: BACKDROP_STYLE } : {}),
-    data: {
+    data: withStyles(options.textStyles, {
       label: options.label ?? "",
       shape,
       color:
@@ -195,7 +202,7 @@ export const createShapeNode = (
         ? { original: options.original }
         : {}),
       ...(columns ? { columns } : {}),
-    },
+    }),
   };
 };
 
@@ -251,7 +258,8 @@ export const normalizeNode = (
     ...(z !== null ? { zIndex: z } : shape === "frame" ? { zIndex: FRAME_DEFAULT_Z } : {}),
     // files carry no style — restore a backdrop's click-through wrapper
     ...(isBackdrop(shape) ? { style: BACKDROP_STYLE } : {}),
-    data: {
+    // styles are made sound for the texts kept, and go with the texts that go (#282)
+    data: withStyles(raw.data.textStyles, {
       label: raw.data.label ?? "",
       shape,
       // a colour the palette does not have would draw with no tokens at all
@@ -299,6 +307,6 @@ export const normalizeNode = (
       ...(shape === "image" && isImageOriginal(raw.data.original)
         ? { original: raw.data.original }
         : {}),
-    },
+    }),
   };
 };

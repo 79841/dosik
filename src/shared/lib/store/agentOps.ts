@@ -21,7 +21,8 @@ import { DECOR_SHAPES, fitDecorToShape, keepsIcon, takesBadge, takesDecor } from
 import { BACKDROP_STYLE, DEFAULT_NODE_SIZE, isBackdrop } from "../palette";
 import { DEFAULT_ICON } from "../iconIds";
 import { elidedSrc, imageSrcError, isElidedSrc } from "../imageData";
-import type { DiagramEdge, DiagramNode } from "../types";
+import type { NodeStyledPart } from "../textStyle";
+import type { DiagramEdge, DiagramEdgeData, DiagramNode, ShapeKind, ShapeNodeData } from "../types";
 import { FRAGMENT_KINDS } from "../types";
 import { makeEdge, normalizeEdge } from "./edgeFactory";
 import {
@@ -41,8 +42,18 @@ import {
   sanitizeBranches,
   sanitizeFragmentKind,
   sanitizeZ,
+  textSpanErrors,
   visibleDestroyY,
 } from "./opValidation";
+import {
+  edgePartText,
+  fitEdgeTextStyles,
+  fitNodeTextStyles,
+  nodePartText,
+  nodeStyledParts,
+  normalizeEdgeTextStyles,
+  withTextStyles,
+} from "./textStyles";
 import { docErrors, isDiagramDocShape, isMultiPage } from "./document";
 import { LAYOUT_DIRECTIONS, NOT_LAID_OUT } from "../autoLayout";
 import { groupNodes, liveGroups } from "./groups";
@@ -106,6 +117,31 @@ const agentDoc = (
   }
   return { errors, nodes };
 };
+
+/**
+ * A style sent for a text the shape does not draw, as an error — null when
+ * it draws them all. Refused rather than dropped, like a description sent to
+ * a shape without one (#282).
+ */
+const undrawnTextError = (styles: object | undefined, shape: ShapeKind, path: string) => {
+  const parts: readonly string[] = nodeStyledParts(shape);
+  const part = Object.keys(styles ?? {}).find((p) => !parts.includes(p));
+  return part === undefined
+    ? null
+    : `${path}.${part} is not a text a ${shape} draws (${parts.join(", ") || "none"})`;
+};
+
+/** the spans an agent sent that do not fit the texts a node ended with */
+const nodeSpanErrors = (data: ShapeNodeData, styles: object | undefined, path: string) =>
+  Object.entries(styles ?? {}).flatMap(([part, style]) =>
+    textSpanErrors(nodePartText(data, part as NodeStyledPart), style, `${path}.${part}`),
+  );
+
+/** the spans an agent sent that do not fit the labels a line ended with */
+const edgeSpanErrors = (data: Partial<DiagramEdgeData>, styles: object | undefined, path: string) =>
+  Object.entries(styles ?? {}).flatMap(([part, style]) =>
+    textSpanErrors(edgePartText(data, part as "label"), style, `${path}.${part}`),
+  );
 
 /** the page ops, gone with the pages (#229 D15): refused with the reason, not "unknown op" */
 export const REMOVED_PAGE_OPS: ReadonlySet<string> = new Set([
@@ -256,6 +292,11 @@ export const createApplyOps =
             errors.push('add_node: columns is only valid with shape "entity"');
             break;
           }
+          const undrawn = undrawnTextError(op.node.textStyles, addShape, "node.textStyles");
+          if (undrawn) {
+            errors.push(`add_node: ${undrawn}`);
+            break;
+          }
           const node = createShapeNode(
             op.node.shape ?? DEFAULT_SHAPE,
             { x: op.node.x ?? 0, y: op.node.y ?? 0 },
@@ -270,8 +311,15 @@ export const createApplyOps =
               description: op.node.description,
               src: op.node.src,
               columns: op.node.columns,
+              textStyles: op.node.textStyles,
             },
           );
+          // spans lie on the texts as the node keeps them
+          const spanErrors = nodeSpanErrors(node.data, op.node.textStyles, "node.textStyles");
+          if (spanErrors.length > 0) {
+            errors.push(...spanErrors.map((e) => `add_node: ${e}`));
+            break;
+          }
           set({ nodes: [...nodes, node] });
           touchedNow.push(node.id);
           applied += 1;
@@ -294,14 +342,18 @@ export const createApplyOps =
             node.data.src !== undefined && op.set.src === elidedSrc(node.data.src)
               ? { ...op.set, src: undefined }
               : op.set;
-          const fieldErrors = nodeFieldErrors(changes, { requireLabel: false, allowClear: true });
+          const fieldErrors = nodeFieldErrors(changes, {
+            requireLabel: false,
+            allowClear: true,
+            at: "set",
+          });
           if (fieldErrors.length > 0) {
             errors.push(...fieldErrors.map((e) => `update_node: ${e}`));
             break;
           }
           const { x, y, width, height, label, shape, color, activations, destroyY } = changes;
           const { fragmentKind, branches, z, icon, src, columns, badge, description } = changes;
-          const { stereotype, isAbstract, attributes, methods } = changes;
+          const { stereotype, isAbstract, attributes, methods, textStyles } = changes;
           const nextShape = shape ?? node.data.shape;
           // a group is made and undone whole, not one member at a time (#171)
           if ("groupId" in changes) {
@@ -332,6 +384,11 @@ export const createApplyOps =
           }
           if (columns !== undefined && nextShape !== "entity") {
             errors.push('update_node: columns is only valid on shape "entity" nodes');
+            break;
+          }
+          const undrawn = undrawnTextError(textStyles, nextShape, "set.textStyles");
+          if (undrawn) {
+            errors.push(`update_node: ${undrawn}`);
             break;
           }
           if (src !== undefined && nextShape !== "image") {
@@ -429,7 +486,8 @@ export const createApplyOps =
           }
           const nextActivations =
             activations !== undefined ? sanitizeActivations(activations) : null;
-          set({
+          // what the op leaves, checked before it lands
+          const next = {
             nodes: nodes.map((n) => {
               if (n.id !== op.id) return n;
               const data = {
@@ -468,6 +526,10 @@ export const createApplyOps =
               if (data.stereotype === undefined) delete data.stereotype;
               if (data.attributes === undefined) delete data.attributes;
               if (data.methods === undefined) delete data.methods;
+              // a text sent without its styles loses them, as in the app (#282)
+              const styles = fitNodeTextStyles(n.data, data, changes);
+              if (styles) data.textStyles = styles;
+              else delete data.textStyles;
               const { style: _staleStyle, ...keep } = n;
               // same rule as the inspector: entering or leaving the icon
               // footprint starts from the new shape's default size
@@ -496,7 +558,15 @@ export const createApplyOps =
                 data,
               };
             }),
-          });
+          };
+          // spans lie on the texts as the node now keeps them
+          const updated = next.nodes.find((n) => n.id === op.id)!;
+          const spanErrors = nodeSpanErrors(updated.data, textStyles, "set.textStyles");
+          if (spanErrors.length > 0) {
+            errors.push(...spanErrors.map((e) => `update_node: ${e}`));
+            break;
+          }
+          set(next);
           // moving/resizing a lifeline rescales its pct handles — restore the
           // messages' horizontality, matching the canvas drag/resize behavior.
           // an anchor move drags its found/lost message along the same way —
@@ -561,9 +631,14 @@ export const createApplyOps =
             errors.push("add_edge: fragments and frames cannot be edge endpoints");
             break;
           }
-          const [styleErrors, patch] = edgeStyleErrors(op.edge);
+          const [styleErrors, patch, textStyles] = edgeStyleErrors(op.edge);
           if (styleErrors.length > 0) {
             errors.push(...styleErrors.map((e) => `add_edge: ${e}`));
+            break;
+          }
+          const spanErrors = edgeSpanErrors(patch, textStyles, "edge.textStyles");
+          if (spanErrors.length > 0) {
+            errors.push(...spanErrors.map((e) => `add_edge: ${e}`));
             break;
           }
           const source = nodes.find((n) => n.id === op.edge.source);
@@ -584,6 +659,7 @@ export const createApplyOps =
               ...patch,
               markerEnd: isMessage ? newMessageMarkerEnd(patch) : newEdgeMarkerEnd(patch),
               markerStart: effectiveMarkerStart(patch),
+              ...(textStyles ? { textStyles: normalizeEdgeTextStyles(patch, textStyles) } : {}),
             },
           );
           // nobody chose a spot on those sides — placed with the rest of its run
@@ -603,19 +679,22 @@ export const createApplyOps =
             errors.push("update_edge: set object is required");
             break;
           }
-          const [styleErrors, patch] = edgeStyleErrors(op.set);
+          const [styleErrors, patch, textStyles] = edgeStyleErrors(op.set, "set");
           if (styleErrors.length > 0) {
             errors.push(...styleErrors.map((e) => `update_edge: ${e}`));
             break;
           }
+          const data: DiagramEdgeData = { variant: "solid", arrow: true, ...edge.data, ...patch };
+          const spanErrors = edgeSpanErrors(data, textStyles, "set.textStyles");
+          if (spanErrors.length > 0) {
+            errors.push(...spanErrors.map((e) => `update_edge: ${e}`));
+            break;
+          }
+          // a label sent without its styles loses them, as in the app (#282)
+          const styles = fitEdgeTextStyles(edge.data, data, textStyles ? { textStyles } : {});
           set({
             edges: edges.map((e) =>
-              e.id === op.id
-                ? {
-                    ...e,
-                    data: { variant: "solid", arrow: true, ...e.data, ...patch },
-                  }
-                : e,
+              e.id === op.id ? { ...e, data: withTextStyles(data, styles) } : e,
             ),
           });
           touchedNow.push(op.id);
