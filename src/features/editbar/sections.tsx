@@ -45,14 +45,14 @@ import { PLAIN_TEXT } from "../../shared/ui/plainText";
 /**
  * What the edit bar's popovers hold (#159) — the old inspector's sections,
  * one component each, editing the whole selection through
- * `useSelectionEditing`. The fields keep the inspector's rules: numbers commit
- * on blur, free text survives an agent editing the same node (`useExternalDraft`).
+ * `useSelectionEditing`. Numbers commit on blur; the image's alt text, the
+ * one text field left, writes as it is typed. Every drawn text is typed on
+ * the canvas (#281).
  */
 
 const FIELD = `w-full rounded-md bg-frame px-3 py-1.5 text-[12.5px] text-ink ${FOCUS_FIELD}`;
 const SELECT = `w-full rounded-md bg-frame px-2 py-1.5 text-[12.5px] text-ink ${FOCUS_RING}`;
-const SOFT_BUTTON =
-  "rounded-md bg-frame px-2 py-1.5 text-[12px] text-muted-strong hover:bg-selected disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-frame";
+const SOFT_BUTTON = `whitespace-nowrap rounded-md bg-frame px-2 py-1.5 text-[12px] text-muted-strong hover:bg-selected disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-frame ${FOCUS_RING}`;
 const HINT = `text-[11px] leading-snug ${TEXT_MUTED}`;
 
 /**
@@ -297,6 +297,13 @@ export const IconSection = ({ e, update }: { e: E; update: UpdateNodeData }) => 
     const list = cellsOf();
     const at = list.indexOf(ev.target as HTMLButtonElement);
     if (at < 0) return;
+    // Esc clears a word first here too, back in the search field
+    if (ev.key === "Escape" && query) {
+      ev.stopPropagation();
+      setQuery("");
+      field.current?.focus();
+      return;
+    }
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: ICON_COLUMNS, ArrowUp: -ICON_COLUMNS }[
       ev.key
     ];
@@ -335,7 +342,8 @@ export const IconSection = ({ e, update }: { e: E; update: UpdateNodeData }) => 
               cellsOf()[0]?.focus();
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
+          // the webview's own clear button is not in the design — Esc and Clear search do that
+          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
         />
       </label>
       {matches.length === 0 ? (

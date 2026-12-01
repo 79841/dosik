@@ -107,7 +107,7 @@ describe("the icon picker (#281)", () => {
     expect(screen.getByRole("button", { name: "Icon" })).toHaveFocus();
   });
 
-  it("↓ goes into the grid, arrows move, Enter picks", () => {
+  it("↓ goes into the grid, arrows move, ↑ from the first row goes back to the field", () => {
     show({ shape: "rect" });
     fireEvent.keyDown(search(), { key: "ArrowDown" });
     expect(cells()[0]).toHaveFocus();
@@ -119,6 +119,21 @@ describe("the icon picker (#281)", () => {
     expect(cells()[1]).toHaveFocus();
     fireEvent.keyDown(cells()[1]!, { key: "ArrowUp" });
     expect(search()).toHaveFocus();
+  });
+
+  it("Esc in the grid with a word clears it and goes back to the field — the picker stays", () => {
+    show({ shape: "rect" });
+    fireEvent.change(search(), { target: { value: "ser" } });
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    fireEvent.keyDown(cells()[0]!, { key: "Escape" });
+    expect(search()).toHaveValue("");
+    expect(search()).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Icon" })).toBeInTheDocument();
+  });
+
+  it("the search field hides the webview's own clear button", () => {
+    show({ shape: "rect" });
+    expect(search().className).toContain("[&::-webkit-search-cancel-button]:hidden");
   });
 
   it("a click away keeps the focus where it went — not back on the Icon button", () => {

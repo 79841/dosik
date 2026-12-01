@@ -34,6 +34,7 @@ import {
   ZOOM_ISLAND_HEIGHT,
   ZOOM_ISLAND_WIDTH,
 } from "../../shared/lib/editorLayout";
+import { FOCUS_RING } from "../../shared/lib/palette";
 import { useContentWidth } from "../../shared/lib/sidebarLayout";
 import { useOutsideDismiss } from "../../shared/lib/useOutsideDismiss";
 import { ICON_STROKE, IconButton, TOOL_ICON_SIZE } from "../../shared/ui/IconButton";
@@ -240,7 +241,7 @@ const Panel = ({
 const Divider = () => <div className="mx-1 h-4 w-px bg-line" />;
 
 /** a removal in a popover's title row — quiet until pointed at, then the danger colour */
-const TEXT_REMOVE = "text-muted-strong hover:bg-hover hover:text-danger";
+const TEXT_REMOVE = `text-muted-strong hover:bg-hover hover:text-danger ${FOCUS_RING}`;
 
 /**
  * Editing the selection, from a bar at the bottom of the canvas (#159) — the
@@ -276,7 +277,14 @@ export const EditBar = () => {
    */
   const closeSection = () => {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && ref.current?.contains(active)) active.blur();
+    // only a popover's field needs it; a bar button keeps its focus
+    if (
+      active instanceof HTMLElement &&
+      active.closest('[role="dialog"]') &&
+      ref.current?.contains(active)
+    ) {
+      active.blur();
+    }
     setOpen(null);
   };
   useOutsideDismiss(ref, open !== null, closeSection);
