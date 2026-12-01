@@ -723,7 +723,7 @@ export const ShapeNode = ({
       ) : null}
       {/* a class's or entity's rows: where a double-click on one lands (#281) */}
       {isClass || isEntity
-        ? cardRowBands(data).map((band) => (
+        ? cardRowBands(liveData).map((band) => (
             <Fragment key={`${band.part}-${band.line}`}>
               <div
                 aria-hidden="true"

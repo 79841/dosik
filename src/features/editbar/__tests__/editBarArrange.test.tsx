@@ -63,6 +63,18 @@ describe("a popover closed with Esc gives the focus back to its button (#281)", 
   });
 });
 
+describe("Esc with the focus on another bar button (#281)", () => {
+  it("closes the popover and leaves the focus on that button", () => {
+    show([node("a")]);
+    fireEvent.click(screen.getByRole("button", { name: "Color" }));
+    const other = screen.getByRole("button", { name: "Arrange" });
+    other.focus();
+    fireEvent.keyDown(other, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Color" })).toBeNull();
+    expect(other).toHaveFocus();
+  });
+});
+
 describe("the Color button (#281)", () => {
   it("shapes of different colours: a grey dot, no colour named", () => {
     show([node("a", { color: "amber" }), node("b", { color: "blue" }, 300)]);
