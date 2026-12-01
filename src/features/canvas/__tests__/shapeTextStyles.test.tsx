@@ -88,7 +88,7 @@ describe("styles typed in a shape's texts (#282)", () => {
     expect(data("p").textStyles?.label).toEqual({ size: "XL" });
   });
 
-  it("a new description opens at the size last given to descriptions", () => {
+  it("a new description opens at the size last given to descriptions — and keeps it as typed", () => {
     setup([{ op: "add_node", node: { id: "p", label: "Pay", x: 0, y: 0, height: 80 } }], "p");
     act(() => useDiagramStore.getState().applyTextStyles([], { description: "L" }));
     act(() =>
@@ -96,13 +96,50 @@ describe("styles typed in a shape's texts (#282)", () => {
         .getState()
         .setNodeTextEdit({ nodeId: "p", part: "description", adding: true }),
     );
-    typeText(editor("Description"), "Charges");
-    // typing replaced the document: the size is put back on what was typed, as a caret would carry it
-    const view = selectIn("Description", 1, 8);
-    act(() => applyEditorMarks(view, { size: "L" }, 11));
+    const view = editorViewOf(editor("Description"))!;
+    // typed at the caret, as keys would — the letters take the text's whole marks
+    act(() => view.dispatch(view.state.tr.insertText("Charges")));
     fireEvent.keyDown(editor("Description"), { key: "Enter" });
     expect(data("p").description).toBe("Charges");
     expect(data("p").textStyles?.description).toEqual({ size: "L" });
+  });
+
+  it("a new shape's empty name at the remembered size keeps it once typed", () => {
+    setup(
+      [
+        {
+          op: "add_node",
+          node: { id: "n", label: "", x: 0, y: 0, textStyles: { label: { size: "L" } } },
+        },
+      ],
+      "n",
+    );
+    act(() => useCanvasUiStore.getState().setNodeTextEdit({ nodeId: "n", part: "label" }));
+    const view = editorViewOf(editor("Label"))!;
+    act(() => view.dispatch(view.state.tr.insertText("Order")));
+    fireEvent.keyDown(editor("Label"), { key: "Enter" });
+    expect(data("n").label).toBe("Order");
+    expect(data("n").textStyles?.label).toEqual({ size: "L" });
+  });
+
+  it("a row added to a bold L field is bold L too", () => {
+    setup([{ op: "add_node", node: { id: "c", label: "Order", shape: "class", x: 0, y: 0 } }], "c");
+    act(() =>
+      useDiagramStore.getState().updateNodeData("c", {
+        attributes: ["+ id"],
+        textStyles: { attributes: { bold: true, size: "L" } },
+      }),
+    );
+    act(() =>
+      useCanvasUiStore
+        .getState()
+        .setNodeTextEdit({ nodeId: "c", part: "attributes", adding: true }),
+    );
+    const view = editorViewOf(editor("Attributes"))!;
+    act(() => view.dispatch(view.state.tr.insertText("+ total")));
+    fireEvent.keyDown(editor("Attributes"), { key: "Enter" });
+    expect(data("c").attributes).toEqual(["+ id", "+ total"]);
+    expect(data("c").textStyles?.attributes).toEqual({ bold: true, size: "L" });
   });
 
   it("rows: a blank row dropped on keeping, the bold word after it stays on its word", () => {

@@ -152,3 +152,14 @@ describe("the text bar's commands on an editor (#282)", () => {
     expect([1, 2, 3, 5, 6, 7].map((p) => posToTextOffset(doc, p))).toEqual([0, 1, 2, 3, 4, 5]);
   });
 });
+
+describe("a new line keeps the marks (#282)", () => {
+  it("Shift+Enter at the end of a bold text, then typing: still bold", () => {
+    const { editor, view, onFinish } = setup({ value: "ab", textStyle: { bold: true } });
+    selectText(view, 2, 2);
+    fireEvent.keyDown(editor, { key: "Enter", shiftKey: true });
+    act(() => view.dispatch(view.state.tr.insertText("cd")));
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(onFinish).toHaveBeenCalledWith("commit", "ab\ncd", true, { bold: true });
+  });
+});

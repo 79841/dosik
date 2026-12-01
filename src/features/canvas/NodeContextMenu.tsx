@@ -24,6 +24,7 @@ import {
 } from "./nodeTextParts";
 import { openImageView, soleImage } from "./openImageView";
 import { TextStyleItems } from "./textStyleMenu";
+import { removeTextRange } from "../../shared/lib/textStyle";
 
 /** the ids the edit items act on — the same pick the edit bar makes */
 const pickedIds = () => pickedShapes(useDiagramStore.getState().nodes).map((n) => n.id);
@@ -61,14 +62,21 @@ const TextMenuItems = ({
   const remove = () => {
     const store = useDiagramStore.getState();
     const node = store.nodes.find((n) => n.id === menu.nodeId);
-    if (node) {
-      const text = isListPart(part)
-        ? textPartValue(node.data, part)
-            .split("\n")
-            .filter((_, i) => i !== (menu.line ?? 0))
-            .join("\n")
-        : "";
-      store.updateNodeData(node.id, textPartPatch(part, text));
+    if (node && isListPart(part)) {
+      // one row goes, with its line break; the other rows keep their styles (#282)
+      const value = textPartValue(node.data, part);
+      const rows = value.split("\n");
+      const line = menu.line ?? 0;
+      const start = rows.slice(0, line).reduce((at, row) => at + row.length + 1, 0);
+      const end = start + (rows[line]?.length ?? 0);
+      const [from, to] = line < rows.length - 1 ? [start, end + 1] : [Math.max(0, start - 1), end];
+      const next = removeTextRange(value, node.data.textStyles?.[part], from, to);
+      store.updateNodeData(node.id, {
+        ...textPartPatch(part, next.text),
+        textStyles: { [part]: next.style },
+      });
+    } else if (node) {
+      store.updateNodeData(node.id, textPartPatch(part, ""));
     }
     close();
   };

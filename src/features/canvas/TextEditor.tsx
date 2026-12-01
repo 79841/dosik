@@ -1,4 +1,4 @@
-import { baseKeymap, splitBlock, toggleMark } from "prosemirror-commands";
+import { baseKeymap, splitBlockKeepMarks, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { Slice } from "prosemirror-model";
@@ -7,13 +7,20 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef } from "react";
 
 import { useCommitDrafts } from "../../shared/lib/commitDrafts";
-import type { TextStyle } from "../../shared/lib/textStyle";
+import { type TextStyle, wholeLetter } from "../../shared/lib/textStyle";
 import {
   clearActiveTextEditor,
   setActiveTextEditor,
   touchActiveTextEditor,
 } from "./activeTextEditor";
-import { docToStyle, docToText, textOffsetToPos, textSchema, textToDoc } from "./textDoc";
+import {
+  docToStyle,
+  docToText,
+  letterMarks,
+  textOffsetToPos,
+  textSchema,
+  textToDoc,
+} from "./textDoc";
 
 /** a text's length in characters, as the store's limits count them (code points) */
 const charCount = (doc: ReturnType<typeof textToDoc>): number => [...docToText(doc)].length;
@@ -165,7 +172,9 @@ export const TextEditor = ({
       history(),
       keymap({
         Enter: () => finish("commit"),
-        "Shift-Enter": (state, dispatch) => (multiline ? splitBlock(state, dispatch) : true),
+        // a new row goes on in the marks of the one it splits from
+        "Shift-Enter": (state, dispatch) =>
+          multiline ? splitBlockKeepMarks(state, dispatch) : true,
         Escape: () => finish("cancel"),
         Tab: () => finish("next"),
         "Shift-Tab": () => finish("prev"),
@@ -179,6 +188,21 @@ export const TextEditor = ({
       }),
       keymap(baseKeymap),
     ];
+    // a caret on an empty line types in the text's whole marks (#282): a name
+    // opened empty at the size the diagram remembers keeps it once typed
+    const whole = styled ? letterMarks(wholeLetter(value, textStyle), m) : [];
+    if (whole.length > 0) {
+      plugins.push(
+        new Plugin({
+          appendTransaction: (_trs, _old, state) => {
+            const { selection, storedMarks } = state;
+            if (!selection.empty || storedMarks || selection.$from.parent.content.size > 0)
+              return null;
+            return state.tr.setStoredMarks(whole);
+          },
+        }),
+      );
+    }
     if (lineHeights) {
       plugins.push(
         new Plugin({
@@ -246,10 +270,20 @@ export const TextEditor = ({
     const doc = textToDoc(value, styled ? textStyle : undefined, m);
     opened.current = doc;
     const [from, to] = select ?? [0, value.length];
+    const selection = TextSelection.create(
+      doc,
+      textOffsetToPos(doc, from),
+      textOffsetToPos(doc, to),
+    );
     const state = EditorState.create({
       doc,
       plugins,
-      selection: TextSelection.create(doc, textOffsetToPos(doc, from), textOffsetToPos(doc, to)),
+      selection,
+      // opened on an empty line (a new name, a new row): what is typed takes the whole marks
+      storedMarks:
+        whole.length > 0 && selection.empty && selection.$from.parent.content.size === 0
+          ? whole
+          : null,
     });
     const view: EditorView = new EditorView(mount, {
       state,

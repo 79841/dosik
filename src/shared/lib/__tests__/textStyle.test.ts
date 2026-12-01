@@ -13,6 +13,7 @@ import {
   stepDown,
   stepOf,
   remapTextStyle,
+  removeTextRange,
   sameTextStyle,
   stepUp,
   textKind,
@@ -384,5 +385,21 @@ describe("review fixes (#282)", () => {
       undefined,
       undefined,
     ]);
+  });
+});
+
+describe("removeTextRange — a row taken out, the others keep their styles", () => {
+  it("the bold word after the removed row stays on its word; the whole size stays", () => {
+    // rows "+ id" / "+ x" / "+ total", total bold, the field L: the middle row goes
+    const out = removeTextRange(
+      "+ id\n+ x\n+ total",
+      { size: "L", spans: [{ from: 11, to: 16, bold: true }] },
+      5,
+      9,
+    );
+    expect(out).toEqual({
+      text: "+ id\n+ total",
+      style: { size: "L", spans: [{ from: 7, to: 12, bold: true }] },
+    });
   });
 });

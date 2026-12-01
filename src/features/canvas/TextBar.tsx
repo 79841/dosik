@@ -1,6 +1,6 @@
 import { useStore } from "@xyflow/react";
 import { Bold, Check, ChevronDown, Italic, Strikethrough } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { FOCUS_RING } from "../../shared/lib/palette";
@@ -59,6 +59,35 @@ export const TextBar = () => {
         : next,
     );
   });
+
+  // Esc with the size list open closes the list, not the text: caught before the editor sees it
+  useEffect(() => {
+    if (!listOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || other !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setListOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [listOpen, other]);
+
+  // the list or its px field gone with the focus in it: the focus goes back to the text, never to the page
+  const fieldOpen = listOpen && other !== null;
+  const hadField = useRef(false);
+  useEffect(() => {
+    const had = hadField.current;
+    hadField.current = fieldOpen;
+    if (!editor || fieldOpen || !had) return;
+    const active = document.activeElement;
+    if (
+      active === document.body ||
+      (active instanceof Element && active.closest(`[${TEXT_BAR_ATTR}]`))
+    ) {
+      editor.view.focus();
+    }
+  }, [editor, fieldOpen]);
 
   if (!editor || !place) return null;
   const { view, m } = editor;
@@ -167,6 +196,10 @@ export const TextBar = () => {
                       } else if (e.key === "Escape") {
                         e.preventDefault();
                         setOther(null);
+                        view.focus();
+                      } else if (e.key === "Tab") {
+                        // the field is the bar's one stop: Tab goes back to the text
+                        e.preventDefault();
                         view.focus();
                       }
                     }}

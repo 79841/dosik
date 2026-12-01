@@ -165,3 +165,24 @@ describe("the text bar across lines and away (#282)", () => {
     expect(screen.queryByRole("menu", { name: "Text size" })).toBeNull();
   });
 });
+
+describe("the text bar's list and the keyboard (#282)", () => {
+  it("Esc with the size list open closes the list — the text stays open", () => {
+    const onFinish = vi.fn();
+    const view = open({ onFinish });
+    fireEvent.click(within(bar()).getByRole("button", { name: "Text size" }));
+    fireEvent.keyDown(view.dom, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "Text size" })).toBeNull();
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(view.hasFocus()).toBe(true);
+  });
+
+  it("the list closed from its button with the px field focused: the focus goes back to the text", () => {
+    const view = open();
+    fireEvent.click(within(bar()).getByRole("button", { name: "Text size" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Other size…" }));
+    expect(screen.getByRole("spinbutton", { name: "Size in px" })).toHaveFocus();
+    fireEvent.click(within(bar()).getByRole("button", { name: "Text size" }));
+    expect(view.hasFocus()).toBe(true);
+  });
+});

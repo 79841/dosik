@@ -218,7 +218,8 @@ const parts = (text: string, style: unknown): { whole: TextMarks; spans: TextSpa
   const raw = (style as { spans?: unknown }).spans;
   const spans: TextSpan[] = [];
   if (Array.isArray(raw)) {
-    for (const s of raw) {
+    // a bound on what a file makes the canvas lay out, as the bridge has (`MAX_TEXT_SPANS`)
+    for (const s of raw.slice(0, MAX_TEXT_SPANS)) {
       if (typeof s !== "object" || s === null) continue;
       const { from, to } = s as { from?: unknown; to?: unknown };
       if (typeof from !== "number" || typeof to !== "number") continue;
@@ -289,6 +290,25 @@ export const remapTextStyle = (
   }
   return styleOfLetters(to, kept, style);
 };
+
+/** the text with `from`–`to` taken out, and its style with it — the letters after keep their marks */
+export const removeTextRange = (
+  text: string,
+  style: TextStyle | undefined,
+  from: number,
+  to: number,
+): { text: string; style: TextStyle | undefined } => {
+  const letters = textLetters(text, style);
+  const next = text.slice(0, from) + text.slice(to);
+  return {
+    text: next,
+    style: styleOfLetters(next, [...letters.slice(0, from), ...letters.slice(to)], style),
+  };
+};
+
+/** the marks every letter of a style's text starts from — what a letter typed into it takes */
+export const wholeLetter = (text: string, style: TextStyle | undefined): Resolved =>
+  resolve(parts(text, style).whole);
 
 /** whether two styles draw a text the same — compared once made sound */
 export const sameTextStyle = (
