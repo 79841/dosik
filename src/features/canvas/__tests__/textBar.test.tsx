@@ -186,3 +186,17 @@ describe("the text bar's list and the keyboard (#282)", () => {
     expect(view.hasFocus()).toBe(true);
   });
 });
+
+describe("Esc from the text while the px field is open (#282)", () => {
+  it("closes the list — the typing and styles stay", () => {
+    const onFinish = vi.fn();
+    const view = open({ onFinish });
+    fireEvent.click(within(bar()).getByRole("button", { name: "Text size" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Other size…" }));
+    // back in the text, the list and its field still open
+    act(() => view.focus());
+    fireEvent.keyDown(view.dom, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "Text size" })).toBeNull();
+    expect(onFinish).not.toHaveBeenCalled();
+  });
+});

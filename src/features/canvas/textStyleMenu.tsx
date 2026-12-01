@@ -97,7 +97,8 @@ const SizeItems = ({
       {other ? (
         <OtherSize
           px={px}
-          onSet={(size) => apply(sizeEdit(texts, size))}
+          // Enter on the size it opened with changes nothing — no step, nothing remembered
+          onSet={(size) => (size === px ? apply({ changes: [] }) : apply(sizeEdit(texts, size)))}
           onBack={() => {
             setOther(false);
             // after the list is back

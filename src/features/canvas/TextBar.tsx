@@ -60,18 +60,21 @@ export const TextBar = () => {
     );
   });
 
-  // Esc with the size list open closes the list, not the text: caught before the editor sees it
+  // Esc with the size list open closes the list, not the text: caught before the
+  // editor sees it. In the px field Esc is the field's own (back to the list).
   useEffect(() => {
     if (!listOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || other !== null) return;
+      if (e.key !== "Escape") return;
+      if (e.target instanceof Element && e.target.closest(`[${TEXT_BAR_ATTR}]`)) return;
       e.preventDefault();
       e.stopPropagation();
       setListOpen(false);
+      setOther(null);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [listOpen, other]);
+  }, [listOpen]);
 
   // the list or its px field gone with the focus in it: the focus goes back to the text, never to the page
   const fieldOpen = listOpen && other !== null;

@@ -145,6 +145,19 @@ describe("a text's menu: Size ›, Bold, Italic, Strikethrough for all of it (#2
     expect(ui().nodeMenu).toBeNull();
   });
 
+  it("Other… with Enter on the size it opened with changes nothing — no undo step", () => {
+    load([BOX]);
+    openOnText("b", "description");
+    render(<NodeContextMenu />);
+    const before = useDiagramStore.getState().past.length;
+    fireEvent.click(within(openSub("Size")).getByRole("menuitem", { name: "Other…" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Size in px" }), { key: "Enter" });
+    expect(data("b").textStyles).toBeUndefined();
+    expect(useDiagramStore.getState().past.length).toBe(before);
+    expect(useDiagramStore.getState().textSizes).toEqual({});
+    expect(ui().nodeMenu).toBeNull();
+  });
+
   it("Esc in the px field goes back to the list, the menu stays", () => {
     load([BOX]);
     openOnText("b", "description");
