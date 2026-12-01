@@ -158,6 +158,21 @@ describe("a text's menu: Size ›, Bold, Italic, Strikethrough for all of it (#2
     expect(ui().nodeMenu).toBeNull();
   });
 
+  it("a row's 11.5 opened in Other… and kept with Enter changes nothing either", () => {
+    load([{ op: "add_node", node: { id: "c", label: "Order", shape: "class", x: 0, y: 0 } }]);
+    act(() => useDiagramStore.getState().updateNodeData("c", { attributes: ["+ id"] }));
+    openOnText("c", "attributes");
+    render(<NodeContextMenu />);
+    const before = useDiagramStore.getState().past.length;
+    fireEvent.click(within(openSub("Size")).getByRole("menuitem", { name: "Other…" }));
+    const field = screen.getByRole("textbox", { name: "Size in px" });
+    expect(field).toHaveValue("11.5");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(data("c").textStyles).toBeUndefined();
+    expect(useDiagramStore.getState().past.length).toBe(before);
+    expect(useDiagramStore.getState().textSizes).toEqual({});
+  });
+
   it("Esc in the px field goes back to the list, the menu stays", () => {
     load([BOX]);
     openOnText("b", "description");

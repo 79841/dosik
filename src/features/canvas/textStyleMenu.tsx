@@ -148,6 +148,11 @@ const OtherSize = ({
           onKeyDown={(ev) => {
             ev.stopPropagation();
             if (ev.key === "Enter") {
+              // the field as it opened (a row's 11.5 too) is no change, not its rounding
+              if (px !== undefined && value.trim() === String(px)) {
+                onSet(px);
+                return;
+              }
               const size = parsePx(value);
               if (size !== undefined) onSet(size);
             } else if (ev.key === "Escape") {
