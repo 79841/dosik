@@ -114,7 +114,7 @@ core-graphics 0.25.0 (Rust crate) — MIT OR Apache-2.0  https://github.com/serv
 core-graphics-types 0.2.0 (Rust crate) — MIT OR Apache-2.0  https://github.com/servo/core-foundation-rs
 crossbeam-channel 0.5.16 (Rust crate) — MIT OR Apache-2.0  https://github.com/crossbeam-rs/crossbeam
 crossbeam-utils 0.8.22 (Rust crate) — MIT OR Apache-2.0  https://github.com/crossbeam-rs/crossbeam
-dompurify 3.4.17 (npm) — (MPL-2.0 OR Apache-2.0)  https://github.com/cure53/DOMPurify
+dompurify 3.5.1 (npm) — (MPL-2.0 OR Apache-2.0)  https://github.com/cure53/DOMPurify
 embed_plist 1.2.2 (Rust crate) — MIT OR Apache-2.0  https://github.com/nvzqz/embed-plist-rs
 equivalent 1.0.2 (Rust crate) — Apache-2.0 OR MIT  https://github.com/indexmap-rs/equivalent
 errno 0.3.14 (Rust crate) — MIT OR Apache-2.0  https://github.com/lambda-fairy/rust-errno
@@ -1026,7 +1026,7 @@ rustc-hash 2.1.3 (Rust crate) — Apache-2.0 OR MIT  https://github.com/rust-lan
 semver 1.0.28 (Rust crate) — MIT OR Apache-2.0  https://github.com/dtolnay/semver
 serde 1.0.229 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/serde
 serde_core 1.0.229 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/serde
-serde_json 1.0.151 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/json
+serde_json 1.0.157 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/json
 serde-untagged 0.1.9 (Rust crate) — MIT OR Apache-2.0  https://github.com/dtolnay/serde-untagged
 tauri 2.11.5 (Rust crate) — Apache-2.0 OR MIT  https://github.com/tauri-apps/tauri
 tauri-plugin-clipboard-manager 2.3.3 (Rust crate) — Apache-2.0 OR MIT  https://github.com/tauri-apps/plugins-workspace
@@ -1704,7 +1704,7 @@ rustix 1.1.6 (Rust crate) — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MI
 semver 1.0.28 (Rust crate) — MIT OR Apache-2.0  https://github.com/dtolnay/semver
 serde 1.0.229 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/serde
 serde_core 1.0.229 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/serde
-serde_json 1.0.151 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/json
+serde_json 1.0.157 (Rust crate) — MIT OR Apache-2.0  https://github.com/serde-rs/json
 serde-untagged 0.1.9 (Rust crate) — MIT OR Apache-2.0  https://github.com/dtolnay/serde-untagged
 servo_arc 0.4.3 (Rust crate) — MIT OR Apache-2.0  https://github.com/servo/stylo
 thiserror 1.0.69 (Rust crate) — MIT OR Apache-2.0  https://github.com/dtolnay/thiserror
@@ -4381,7 +4381,7 @@ limitations under the License.
 
 ================================================================================
 cssparser 0.36.0 (Rust crate) — MPL-2.0  https://github.com/servo/rust-cssparser
-dompurify 3.4.17 (npm) — (MPL-2.0 OR Apache-2.0)  https://github.com/cure53/DOMPurify
+dompurify 3.5.1 (npm) — (MPL-2.0 OR Apache-2.0)  https://github.com/cure53/DOMPurify
 dtoa-short 0.3.5 (Rust crate) — MPL-2.0  https://github.com/upsuper/dtoa-short
 --------------------------------------------------------------------------------
 
