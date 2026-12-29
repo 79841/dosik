@@ -160,7 +160,7 @@ stable_deref_trait 1.2.1 (Rust crate) — MIT OR Apache-2.0  https://github.com/
 string_cache 0.9.0 (Rust crate) — MIT OR Apache-2.0  https://github.com/servo/string-cache
 tempfile 3.27.0 (Rust crate) — MIT OR Apache-2.0  https://github.com/Stebalien/tempfile
 tendril 0.5.1 (Rust crate) — MIT OR Apache-2.0  https://github.com/servo/html5ever
-tiny_http 0.12.0 (Rust crate) — MIT OR Apache-2.0  https://github.com/tiny-http/tiny-http
+tiny_http 0.12.2 (Rust crate) — MIT OR Apache-2.0  https://github.com/tiny-http/tiny-http
 tinyvec 1.12.0 (Rust crate) — Zlib OR Apache-2.0 OR MIT  https://github.com/Lokathor/tinyvec
 tray-icon 0.24.2 (Rust crate) — MIT OR Apache-2.0  https://github.com/tauri-apps/tray-icon
 unicode-normalization 0.1.26 (Rust crate) — (MIT OR Apache-2.0) AND Unicode-3.0  https://github.com/unicode-rs/unicode-normalization
@@ -12829,7 +12829,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-tiny_http 0.12.0 (Rust crate) — MIT OR Apache-2.0  https://github.com/tiny-http/tiny-http
+tiny_http 0.12.2 (Rust crate) — MIT OR Apache-2.0  https://github.com/tiny-http/tiny-http
 --------------------------------------------------------------------------------
 
 Copyright (c) 2014-2019 The tiny-http contributors
